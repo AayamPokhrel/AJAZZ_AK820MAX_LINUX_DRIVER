@@ -101,7 +101,7 @@ impl Ak820App {
 
 impl eframe::App for Ak820App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Apply centralized theme
+        // Apply centralized Material Design 3 theme
         apply_theme(ctx);
 
         let t = self.start_instant.elapsed().as_secs_f32();
@@ -111,6 +111,7 @@ impl eframe::App for Ak820App {
             self.last_status_poll = Instant::now();
             self.coordinator.refresh();
         }
+
         // Capture GUI key events to animate preview interactively
         ctx.input(|i| {
             for event in &i.events {
@@ -150,35 +151,37 @@ impl eframe::App for Ak820App {
 
         // Top Header
         egui::TopBottomPanel::top("top_header")
-            .frame(egui::Frame::none().fill(ThemeColors::BG_MAIN).inner_margin(12.0))
+            .frame(egui::Frame::none().fill(ThemeColors::SURFACE).inner_margin(12.0))
             .show(ctx, |ui| {
                 render_device_header(ui, &mut self.coordinator);
                 ui.add_space(8.0);
 
-                // Tab Selector Bar
+                // Material 3 Navigation Bar (Segmented Pill Rail)
                 ui.horizontal(|ui| {
                     let tabs = [
-                        (AppTab::Effects, "✨ Lighting Effects Studio"),
-                        (AppTab::Music, "🎵 Audio-Reactive Visualizer"),
-                        (AppTab::CustomCanvas, "🎹 75% Visual Canvas & Custom Paint"),
-                        (AppTab::Hardware, "⚙️ Device & Power Settings"),
+                        (AppTab::Effects, "Lighting"),
+                        (AppTab::Music, "Audio Visualizer"),
+                        (AppTab::CustomCanvas, "Canvas & Paint"),
+                        (AppTab::Hardware, "Device Settings"),
                     ];
 
                     for (tab, label) in tabs {
                         let is_active = self.current_tab == tab;
-                        let btn = egui::Button::new(label)
-                            .min_size(vec2(140.0, 32.0))
-                            .rounding(Rounding::same(8.0))
-                            .fill(if is_active {
-                                ThemeColors::BG_CARD
-                            } else {
-                                Color32::TRANSPARENT
-                            })
-                            .stroke(if is_active {
-                                Stroke::new(1.5_f32, ThemeColors::ACCENT_CYAN)
-                            } else {
-                                Stroke::NONE
-                            });
+                        let (fill_col, text_col) = if is_active {
+                            (ThemeColors::PRIMARY_CONTAINER, ThemeColors::ON_PRIMARY_CONTAINER)
+                        } else {
+                            (Color32::TRANSPARENT, ThemeColors::ON_SURFACE_VARIANT)
+                        };
+
+                        let btn = egui::Button::new(
+                            egui::RichText::new(label)
+                                .strong()
+                                .color(text_col),
+                        )
+                        .min_size(vec2(130.0, 32.0))
+                        .rounding(Rounding::same(9999.0))
+                        .fill(fill_col)
+                        .stroke(Stroke::NONE);
 
                         if ui.add(btn).clicked() {
                             self.current_tab = tab;
@@ -205,7 +208,7 @@ impl eframe::App for Ak820App {
 
         // Main Body Content
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(ThemeColors::BG_PANEL).inner_margin(16.0))
+            .frame(egui::Frame::none().fill(ThemeColors::SURFACE_CONTAINER_LOW).inner_margin(16.0))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
@@ -219,13 +222,13 @@ impl eframe::App for Ak820App {
                                             ui.label(
                                                 egui::RichText::new("Live Keyboard Matrix Preview")
                                                     .strong()
-                                                    .color(ThemeColors::TEXT_SECONDARY),
+                                                    .color(ThemeColors::ON_SURFACE_VARIANT),
                                             );
                                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                                 ui.label(
                                                     egui::RichText::new(format!("Mode: {}", self.effects_state.current_settings.mode.name()))
                                                         .small()
-                                                        .color(ThemeColors::ACCENT_CYAN),
+                                                        .color(ThemeColors::PRIMARY),
                                                 );
                                             });
                                         });
@@ -254,15 +257,15 @@ impl eframe::App for Ak820App {
                                     ui.vertical(|ui| {
                                         ui.horizontal(|ui| {
                                             ui.label(
-                                                egui::RichText::new("Audio-Reactive Keycap Visualizer Preview")
+                                                egui::RichText::new("Audio Reactive Matrix Preview")
                                                     .strong()
-                                                    .color(ThemeColors::TEXT_SECONDARY),
+                                                    .color(ThemeColors::ON_SURFACE_VARIANT),
                                             );
                                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                                 ui.label(
                                                     egui::RichText::new(format!("Style: {}", self.music_state.style.name()))
                                                         .small()
-                                                        .color(ThemeColors::ACCENT_CYAN),
+                                                        .color(ThemeColors::PRIMARY),
                                                 );
                                             });
                                         });
@@ -296,9 +299,9 @@ impl eframe::App for Ak820App {
                                     ui.vertical(|ui| {
                                         ui.horizontal(|ui| {
                                             ui.label(
-                                                egui::RichText::new("75% Visual Canvas & Custom Per-Key RGB Studio")
+                                                egui::RichText::new("Custom Per-Key RGB Canvas")
                                                     .heading()
-                                                    .color(ThemeColors::TEXT_PRIMARY),
+                                                    .color(ThemeColors::ON_SURFACE),
                                             );
                                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                                 if let Some((msg, ok)) = &self.status_message {
@@ -309,7 +312,7 @@ impl eframe::App for Ak820App {
                                         });
 
                                         ui.label(
-                                            egui::RichText::new("Click keys or drag marquee to select keys. Use the multi-stop gradient generator, randomizer, or color palettes below.")
+                                            egui::RichText::new("Select keys by clicking or dragging a selection box. Apply spatial gradients, generators, or custom palette colors below.")
                                                 .small()
                                                 .color(ThemeColors::TEXT_MUTED),
                                         );
@@ -333,11 +336,11 @@ impl eframe::App for Ak820App {
                                             ui.label(
                                                 egui::RichText::new("Generators:")
                                                     .strong()
-                                                    .color(ThemeColors::TEXT_SECONDARY),
+                                                    .color(ThemeColors::ON_SURFACE_VARIANT),
                                             );
 
                                             if ui
-                                                .add(egui::Button::new("🎲 Randomize All Keys").fill(ThemeColors::BG_CARD).rounding(Rounding::same(6.0)))
+                                                .add(egui::Button::new("Randomize All").fill(ThemeColors::SURFACE_CONTAINER).rounding(Rounding::same(8.0)))
                                                 .clicked()
                                             {
                                                 self.canvas_state.randomize_all();
@@ -346,12 +349,12 @@ impl eframe::App for Ak820App {
 
                                             let sel_count = self.canvas_state.selected_keys.len();
                                             let sel_text = if sel_count > 0 {
-                                                format!("🎲 Randomize Selected ({})", sel_count)
+                                                format!("Randomize Selected ({})", sel_count)
                                             } else {
-                                                "🎲 Randomize Selected".to_string()
+                                                "Randomize Selected".to_string()
                                             };
                                             if ui
-                                                .add(egui::Button::new(sel_text).fill(ThemeColors::BG_CARD).rounding(Rounding::same(6.0)))
+                                                .add(egui::Button::new(sel_text).fill(ThemeColors::SURFACE_CONTAINER).rounding(Rounding::same(8.0)))
                                                 .clicked()
                                             {
                                                 self.canvas_state.randomize_selected();
@@ -359,7 +362,7 @@ impl eframe::App for Ak820App {
                                             }
 
                                             if ui
-                                                .add(egui::Button::new("🎲 Random Gradient").fill(ThemeColors::BG_CARD).rounding(Rounding::same(6.0)))
+                                                .add(egui::Button::new("Random Gradient").fill(ThemeColors::SURFACE_CONTAINER).rounding(Rounding::same(8.0)))
                                                 .clicked()
                                             {
                                                 self.canvas_state.randomize_gradient(self.canvas_state.gradient_selected_only);
@@ -368,7 +371,7 @@ impl eframe::App for Ak820App {
 
                                             ui.separator();
 
-                                            if ui.checkbox(&mut self.canvas_state.live_mirror, "⚡ Live Hardware Mirror (Instant)").changed() {
+                                            if ui.checkbox(&mut self.canvas_state.live_mirror, "Live Hardware Mirror").changed() {
                                                 if self.canvas_state.live_mirror {
                                                     trigger_hardware_mirror = true;
                                                 }
@@ -382,19 +385,19 @@ impl eframe::App for Ak820App {
                                             ui.vertical(|ui| {
                                                 ui.horizontal_wrapped(|ui| {
                                                     ui.label(
-                                                        egui::RichText::new("Multi-Stop Spatial Gradient Generator:")
+                                                        egui::RichText::new("Spatial Gradient Generator:")
                                                             .strong()
-                                                            .color(ThemeColors::TEXT_PRIMARY),
+                                                            .color(ThemeColors::ON_SURFACE),
                                                     );
 
                                                     ui.separator();
-                                                    ui.label("Direction:");
+                                                    ui.label(egui::RichText::new("Direction:").color(ThemeColors::ON_SURFACE_VARIANT));
 
                                                     let dirs = [
-                                                        (GradientDirection::Horizontal, "Horizontal ↔"),
-                                                        (GradientDirection::Vertical, "Vertical ↕"),
-                                                        (GradientDirection::Radial, "Radial ⊙"),
-                                                        (GradientDirection::Diagonal, "Diagonal ⤢"),
+                                                        (GradientDirection::Horizontal, "Horizontal"),
+                                                        (GradientDirection::Vertical, "Vertical"),
+                                                        (GradientDirection::Radial, "Radial"),
+                                                        (GradientDirection::Diagonal, "Diagonal"),
                                                     ];
                                                     for (d, label) in dirs {
                                                         if ui.selectable_label(self.canvas_state.gradient_dir == d, label).clicked() {
@@ -429,7 +432,7 @@ impl eframe::App for Ak820App {
                                                     let mut has_c3 = self.canvas_state.gradient_c3.is_some();
                                                     if ui.checkbox(&mut has_c3, "3rd Stop:").changed() {
                                                         if has_c3 {
-                                                            self.canvas_state.gradient_c3 = Some(Color::new(255, 215, 0));
+                                                            self.canvas_state.gradient_c3 = Some(Color::new(242, 201, 102));
                                                         } else {
                                                             self.canvas_state.gradient_c3 = None;
                                                         }
@@ -445,9 +448,9 @@ impl eframe::App for Ak820App {
                                                     ui.separator();
 
                                                     let apply_all = ui.add(
-                                                        egui::Button::new("✨ Apply (All Keys)")
-                                                            .fill(ThemeColors::ACCENT_PURPLE)
-                                                            .rounding(Rounding::same(6.0)),
+                                                        egui::Button::new("Apply to All Keys")
+                                                            .fill(ThemeColors::PRIMARY_CONTAINER)
+                                                            .rounding(Rounding::same(8.0)),
                                                     );
                                                     if apply_all.clicked() {
                                                         self.canvas_state.apply_spatial_gradient(
@@ -461,9 +464,9 @@ impl eframe::App for Ak820App {
                                                     }
 
                                                     let apply_sel = ui.add(
-                                                        egui::Button::new("✨ Apply (Selected Keys)")
-                                                            .fill(ThemeColors::BG_CARD)
-                                                            .rounding(Rounding::same(6.0)),
+                                                        egui::Button::new("Apply to Selected")
+                                                            .fill(ThemeColors::SURFACE_CONTAINER_HIGH)
+                                                            .rounding(Rounding::same(8.0)),
                                                     );
                                                     if apply_sel.clicked() {
                                                         self.canvas_state.apply_spatial_gradient(
@@ -484,22 +487,22 @@ impl eframe::App for Ak820App {
                                         // Section 3: Curated Aesthetic Theme Presets
                                         ui.horizontal_wrapped(|ui| {
                                             ui.label(
-                                                egui::RichText::new("Preset Themes:")
+                                                egui::RichText::new("Preset Palettes:")
                                                     .strong()
-                                                    .color(ThemeColors::TEXT_SECONDARY),
+                                                    .color(ThemeColors::ON_SURFACE_VARIANT),
                                             );
 
                                             let themes = [
-                                                (PresetTheme::Cyberpunk, "🌆 Cyberpunk"),
-                                                (PresetTheme::Synthwave, "🌴 Synthwave"),
-                                                (PresetTheme::ThermalFlame, "🔥 Thermal Flame"),
-                                                (PresetTheme::OceanicIce, "❄️ Oceanic Ice"),
-                                                (PresetTheme::MatrixTerminal, "🟢 Matrix Terminal"),
-                                                (PresetTheme::GamerWasd, "🎮 Gamer WASD"),
+                                                (PresetTheme::Cyberpunk, "Neon Twilight"),
+                                                (PresetTheme::Synthwave, "Sunset Drift"),
+                                                (PresetTheme::ThermalFlame, "Thermal"),
+                                                (PresetTheme::OceanicIce, "Arctic Ice"),
+                                                (PresetTheme::MatrixTerminal, "Terminal Green"),
+                                                (PresetTheme::GamerWasd, "WASD Highlight"),
                                             ];
 
                                             for (theme, name) in themes {
-                                                if ui.add(egui::Button::new(name).fill(ThemeColors::BG_CARD).rounding(Rounding::same(6.0))).clicked() {
+                                                if ui.add(egui::Button::new(name).fill(ThemeColors::SURFACE_CONTAINER).rounding(Rounding::same(8.0))).clicked() {
                                                     self.canvas_state.apply_preset_theme(theme);
                                                     trigger_hardware_mirror = true;
                                                 }
@@ -513,14 +516,14 @@ impl eframe::App for Ak820App {
                                             ui.label(
                                                 egui::RichText::new("Paint Palette:")
                                                     .strong()
-                                                    .color(ThemeColors::TEXT_SECONDARY),
+                                                    .color(ThemeColors::ON_SURFACE_VARIANT),
                                             );
 
                                             for (name, col) in QUICK_SWATCHES {
                                                 let c32 = Color32::from_rgb(col.r, col.g, col.b);
-                                                let (rect, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), egui::Sense::click());
+                                                let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::click());
                                                 ui.painter().rect_filled(rect, Rounding::same(6.0), c32);
-                                                ui.painter().rect_stroke(rect, Rounding::same(6.0), Stroke::new(1.0_f32, ThemeColors::BORDER_MUTED));
+                                                ui.painter().rect_stroke(rect, Rounding::same(6.0), Stroke::new(1.0_f32, ThemeColors::OUTLINE_VARIANT));
 
                                                 if resp.on_hover_text(*name).clicked() {
                                                     self.canvas_state.paint_selected(*col);
@@ -529,24 +532,24 @@ impl eframe::App for Ak820App {
                                             }
                                         });
 
-                                        ui.add_space(12.0);
+                                        ui.add_space(14.0);
 
                                         // Section 5: Save & Commit
                                         ui.horizontal(|ui| {
                                             let apply_all_btn = egui::Button::new(
-                                                egui::RichText::new("💾 Save Custom Layout to Keyboard")
+                                                egui::RichText::new("Save Layout to Keyboard")
                                                     .strong()
-                                                    .color(Color32::WHITE),
+                                                    .color(ThemeColors::ON_PRIMARY),
                                             )
-                                            .fill(ThemeColors::ACCENT_CYAN)
-                                            .min_size(vec2(240.0, 36.0))
+                                            .fill(ThemeColors::PRIMARY)
+                                            .min_size(vec2(220.0, 36.0))
                                             .rounding(Rounding::same(8.0));
 
                                             if ui.add(apply_all_btn).clicked() {
                                                 match self.coordinator.upload_custom_matrix(&self.canvas_state.custom_colors, 5) {
                                                     Ok(_) => {
                                                         self.status_message = Some((
-                                                            "Successfully uploaded custom RGB canvas to keyboard!".to_string(),
+                                                            "Successfully uploaded custom RGB layout to keyboard.".to_string(),
                                                             true,
                                                         ));
                                                     }
@@ -556,7 +559,12 @@ impl eframe::App for Ak820App {
                                                 }
                                             }
 
-                                            if ui.add(egui::Button::new("🗑️ Clear All Keys").rounding(Rounding::same(8.0))).clicked() {
+                                            if ui.add(
+                                                egui::Button::new("Clear Canvas")
+                                                    .fill(ThemeColors::SURFACE_CONTAINER_HIGH)
+                                                    .rounding(Rounding::same(8.0))
+                                                    .min_size(vec2(110.0, 36.0))
+                                            ).clicked() {
                                                 self.canvas_state.custom_colors = [Color::new(0, 0, 0); TOTAL_LEDS];
                                                 trigger_hardware_mirror = true;
                                             }

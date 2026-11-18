@@ -2,7 +2,7 @@ use crate::ipc::HardwareCoordinator;
 use crate::theme::ThemeColors;
 use ajazz_rgb::color::{Color, PaletteColor};
 use ajazz_rgb::effects::{Direction, EffectMode, EffectSettings};
-use egui::{vec2, Color32, Rounding, Stroke, Ui};
+use egui::{vec2, Rounding, Stroke, Ui};
 use std::str::FromStr;
 use std::time::SystemTime;
 
@@ -24,7 +24,7 @@ impl Default for EffectsStudioState {
         Self {
             current_settings: EffectSettings::default(),
             is_custom_color: false,
-            hex_input: "#00F2FE".to_string(),
+            hex_input: "#A8C7FA".to_string(),
             status_message: None,
             rng_seed: seed,
         }
@@ -35,27 +35,25 @@ impl EffectsStudioState {
     pub fn random_color(&mut self) -> Color {
         self.rng_seed = self.rng_seed.wrapping_mul(1664525).wrapping_add(1013904223);
         let h = (self.rng_seed >> 8) as f32 / 16777216.0;
-        Color::from_hsv(h, 0.95, 1.0)
+        Color::from_hsv(h, 0.85, 1.0)
     }
 }
 
 pub const QUICK_SWATCHES: &[(&str, Color)] = &[
-    ("Cyan", Color { r: 0, g: 242, b: 254 }),
-    ("Purple", Color { r: 168, g: 85, b: 247 }),
-    ("Pink", Color { r: 244, g: 63, b: 94 }),
-    ("Emerald", Color { r: 16, g: 185, b: 129 }),
-    ("Blue", Color { r: 59, g: 130, b: 246 }),
-    ("Amber", Color { r: 245, g: 158, b: 11 }),
-    ("Crimson", Color { r: 239, g: 68, b: 68 }),
-    ("Teal", Color { r: 20, g: 184, b: 166 }),
-    ("Indigo", Color { r: 99, g: 102, b: 241 }),
-    ("Violet", Color { r: 139, g: 92, b: 246 }),
-    ("Rose", Color { r: 244, g: 114, b: 182 }),
-    ("Lime", Color { r: 132, g: 204, b: 22 }),
+    ("Primary Blue", Color { r: 168, g: 199, b: 250 }),
+    ("Teal", Color { r: 125, g: 218, b: 196 }),
+    ("Sage Green", Color { r: 140, g: 214, b: 155 }),
+    ("Warm Amber", Color { r: 242, g: 201, b: 102 }),
+    ("Coral Pink", Color { r: 242, g: 184, b: 181 }),
+    ("Lavender", Color { r: 208, g: 188, b: 255 }),
+    ("Cyan", Color { r: 0, g: 220, b: 240 }),
+    ("Emerald", Color { r: 46, g: 204, b: 113 }),
     ("Sky", Color { r: 56, g: 189, b: 248 }),
+    ("Indigo", Color { r: 99, g: 102, b: 241 }),
+    ("Rose", Color { r: 244, g: 114, b: 182 }),
     ("Orange", Color { r: 249, g: 115, b: 22 }),
-    ("White", Color { r: 255, g: 255, b: 255 }),
-    ("Ice", Color { r: 200, g: 240, b: 255 }),
+    ("Ice Blue", Color { r: 200, g: 235, b: 255 }),
+    ("Pure White", Color { r: 255, g: 255, b: 255 }),
 ];
 
 pub fn render_effects_studio(
@@ -67,9 +65,9 @@ pub fn render_effects_studio(
         // Effects Selector Header
         ui.horizontal(|ui| {
             ui.label(
-                egui::RichText::new("Built-in Lighting Effects Studio")
+                egui::RichText::new("Lighting Effects Studio")
                     .heading()
-                    .color(ThemeColors::TEXT_PRIMARY),
+                    .color(ThemeColors::ON_SURFACE),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some((msg, ok)) = &state.status_message {
@@ -85,9 +83,9 @@ pub fn render_effects_studio(
 
         ui.add_space(4.0);
         ui.label(
-            egui::RichText::new("Click any effect or adjust controls to immediately see changes on the physical keyboard.")
+            egui::RichText::new("Select an effect mode or tune parameters to synchronize with hardware.")
                 .small()
-                .color(ThemeColors::TEXT_MUTED),
+                .color(ThemeColors::ON_SURFACE_VARIANT),
         );
 
         ui.add_space(8.0);
@@ -95,33 +93,33 @@ pub fn render_effects_studio(
         // Section 1: Interactive Typing Reactive RGB Modes
         ui.horizontal(|ui| {
             ui.label(
-                egui::RichText::new("⌨️ Interactive Typing Reactive Modes")
+                egui::RichText::new("Interactive Typing Reactive Modes")
                     .strong()
-                    .color(ThemeColors::ACCENT_CYAN),
+                    .color(ThemeColors::PRIMARY),
             );
             ui.label(
-                egui::RichText::new("LIVE STREAMING (30-60 FPS)")
+                egui::RichText::new("Live Keystroke Stream • 60 FPS")
                     .small()
                     .color(ThemeColors::STATUS_SUCCESS),
             );
         });
         ui.add_space(2.0);
         ui.label(
-            egui::RichText::new("Type on your physical keyboard to trigger dynamic reactive effects, shockwaves, thermal heat, and random gradient splashes.")
+            egui::RichText::new("Real-time animations triggered dynamically by physical keystrokes.")
                 .small()
                 .color(ThemeColors::TEXT_MUTED),
         );
         ui.add_space(6.0);
 
         let typing_effects = [
-            ("⚡ Gradient Splash", EffectMode::TypingSplash, "Dynamic random gradient waves ripple outwards on typing"),
-            ("🎲 Chaos Roulette", EffectMode::TypingRoulette, "Every keypress randomly triggers lasers, ripples & sparks"),
-            ("🌊 Neon Shockwave", EffectMode::TypingShockwave, "Radial shockwaves expanding at 500 px/s with interference"),
-            ("🔥 Thermal Heatmap", EffectMode::TypingHeatmap, "Physical heat diffusion & glowing ember blackbody ramp"),
-            ("🟢 Matrix Code Rain", EffectMode::TypingMatrix, "Digital matrix drops cascading down columns of pressed keys"),
-            ("🎯 Crossfire Lasers", EffectMode::TypingLaser, "Horizontal & vertical neon beam intersections"),
-            ("✨ Starlight Sparks", EffectMode::TypingSparks, "Explosive particle sparklers bursting with physics"),
-            ("🌌 Cosmic Aurora", EffectMode::TypingAurora, "Undulating ribbons swelling with keystroke rhythm"),
+            ("Gradient Splash", EffectMode::TypingSplash, "Dynamic gradient waves ripple outwards on typing"),
+            ("Chaos Roulette", EffectMode::TypingRoulette, "Every keypress randomly triggers lasers, ripples & sparks"),
+            ("Shockwave", EffectMode::TypingShockwave, "Radial shockwaves expanding at 500 px/s with interference"),
+            ("Thermal Heatmap", EffectMode::TypingHeatmap, "Physical heat diffusion & glowing ember blackbody ramp"),
+            ("Matrix Rain", EffectMode::TypingMatrix, "Digital matrix drops cascading down columns of pressed keys"),
+            ("Crossfire Lasers", EffectMode::TypingLaser, "Horizontal & vertical beam intersections"),
+            ("Starlight Sparks", EffectMode::TypingSparks, "Particle sparklers bursting with physics"),
+            ("Cosmic Aurora", EffectMode::TypingAurora, "Undulating ribbons swelling with keystroke rhythm"),
         ];
 
         egui::Grid::new("typing_effects_grid")
@@ -129,26 +127,26 @@ pub fn render_effects_studio(
             .show(ui, |ui| {
                 for (idx, (label, mode, tip)) in typing_effects.iter().enumerate() {
                     let is_active = state.current_settings.mode == *mode;
-                    let btn = egui::Button::new(*label)
-                        .min_size(vec2(165.0, 38.0))
-                        .rounding(Rounding::same(8.0))
-                        .fill(if is_active {
-                            Color32::from_rgb(45, 20, 75)
-                        } else {
-                            ThemeColors::BG_CARD
-                        })
-                        .stroke(if is_active {
-                            Stroke::new(2.0_f32, ThemeColors::ACCENT_CYAN)
-                        } else {
-                            Stroke::new(1.0_f32, Color32::from_rgb(60, 45, 90))
-                        });
+                    let (fill_col, stroke_col, text_col) = if is_active {
+                        (ThemeColors::PRIMARY_CONTAINER, ThemeColors::PRIMARY, ThemeColors::ON_PRIMARY_CONTAINER)
+                    } else {
+                        (ThemeColors::SURFACE_CONTAINER, ThemeColors::OUTLINE_VARIANT, ThemeColors::ON_SURFACE)
+                    };
+
+                    let btn = egui::Button::new(
+                        egui::RichText::new(*label).color(text_col),
+                    )
+                    .min_size(vec2(165.0, 36.0))
+                    .rounding(Rounding::same(8.0))
+                    .fill(fill_col)
+                    .stroke(Stroke::new(1.0_f32, stroke_col));
 
                     let resp = ui.add(btn).on_hover_text(*tip);
                     if resp.clicked() {
                         state.current_settings.mode = *mode;
                         let _ = coordinator.set_effect(&state.current_settings);
                         state.status_message = Some((
-                            format!("Activated interactive {}", label),
+                            format!("Activated {}", label),
                             true,
                         ));
                     }
@@ -163,11 +161,11 @@ pub fn render_effects_studio(
         ui.separator();
         ui.add_space(8.0);
 
-        // Section 2: Hardware Built-in Effects (16 modes from kb-k600t.xml)
+        // Section 2: Hardware Built-in Effects (17 modes)
         ui.label(
-            egui::RichText::new("⚙️ Hardware Built-in Firmware Effects")
+            egui::RichText::new("Firmware Built-in Effects")
                 .strong()
-                .color(ThemeColors::TEXT_SECONDARY),
+                .color(ThemeColors::ON_SURFACE_VARIANT),
         );
         ui.add_space(6.0);
 
@@ -196,25 +194,25 @@ pub fn render_effects_studio(
             .show(ui, |ui| {
                 for (idx, (label, mode)) in hw_effects.iter().enumerate() {
                     let is_active = state.current_settings.mode == *mode;
-                    let btn = egui::Button::new(*label)
-                        .min_size(vec2(130.0, 34.0))
-                        .rounding(Rounding::same(8.0))
-                        .fill(if is_active {
-                            ThemeColors::ACCENT_PURPLE
-                        } else {
-                            ThemeColors::BG_CARD
-                        })
-                        .stroke(if is_active {
-                            Stroke::new(1.8_f32, ThemeColors::ACCENT_CYAN)
-                        } else {
-                            Stroke::new(1.0_f32, ThemeColors::BORDER_MUTED)
-                        });
+                    let (fill_col, stroke_col, text_col) = if is_active {
+                        (ThemeColors::PRIMARY_CONTAINER, ThemeColors::PRIMARY, ThemeColors::ON_PRIMARY_CONTAINER)
+                    } else {
+                        (ThemeColors::SURFACE_CONTAINER, ThemeColors::OUTLINE_VARIANT, ThemeColors::ON_SURFACE)
+                    };
+
+                    let btn = egui::Button::new(
+                        egui::RichText::new(*label).color(text_col),
+                    )
+                    .min_size(vec2(130.0, 32.0))
+                    .rounding(Rounding::same(8.0))
+                    .fill(fill_col)
+                    .stroke(Stroke::new(1.0_f32, stroke_col));
 
                     if ui.add(btn).clicked() {
                         state.current_settings.mode = *mode;
                         let _ = coordinator.set_effect(&state.current_settings);
                         state.status_message = Some((
-                            format!("Activated hardware {}", label),
+                            format!("Activated {}", label),
                             true,
                         ));
                     }
@@ -236,7 +234,7 @@ pub fn render_effects_studio(
                 ui.label(
                     egui::RichText::new("Effect Tuning & Dynamics")
                         .strong()
-                        .color(ThemeColors::TEXT_SECONDARY),
+                        .color(ThemeColors::ON_SURFACE_VARIANT),
                 );
                 ui.add_space(8.0);
 
@@ -271,14 +269,14 @@ pub fn render_effects_studio(
                     ui.label("Direction:  ");
                     let is_right = state.current_settings.direction == Direction::Right;
                     if ui
-                        .selectable_label(is_right, "Right →")
+                        .selectable_label(is_right, "Right")
                         .clicked()
                     {
                         state.current_settings.direction = Direction::Right;
                         let _ = coordinator.set_effect(&state.current_settings);
                     }
                     if ui
-                        .selectable_label(!is_right, "← Left")
+                        .selectable_label(!is_right, "Left")
                         .clicked()
                     {
                         state.current_settings.direction = Direction::Left;
@@ -290,11 +288,11 @@ pub fn render_effects_studio(
 
                 // Apply button
                 let apply_btn = egui::Button::new(
-                    egui::RichText::new("⚡ Re-apply Effect to Hardware")
+                    egui::RichText::new("Apply to Keyboard")
                         .strong()
-                        .color(Color32::WHITE),
+                        .color(ThemeColors::ON_PRIMARY),
                 )
-                .fill(ThemeColors::ACCENT_CYAN)
+                .fill(ThemeColors::PRIMARY)
                 .min_size(vec2(220.0, 36.0))
                 .rounding(Rounding::same(8.0));
 
@@ -302,7 +300,7 @@ pub fn render_effects_studio(
                     match coordinator.set_effect(&state.current_settings) {
                         Ok(_) => {
                             state.status_message = Some((
-                                format!("Applied {} successfully!", state.current_settings.mode.name()),
+                                format!("Applied {} successfully", state.current_settings.mode.name()),
                                 true,
                             ));
                         }
@@ -317,17 +315,17 @@ pub fn render_effects_studio(
             columns[1].vertical(|ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("Color Selection & Generators")
+                        egui::RichText::new("Color Configuration")
                             .strong()
-                            .color(ThemeColors::TEXT_SECONDARY),
+                            .color(ThemeColors::ON_SURFACE_VARIANT),
                     );
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
                             .add(
-                                egui::Button::new("🎲 Random Color")
-                                    .fill(ThemeColors::BG_CARD)
-                                    .rounding(Rounding::same(6.0)),
+                                egui::Button::new("Randomize Color")
+                                    .fill(ThemeColors::SURFACE_CONTAINER_HIGH)
+                                    .rounding(Rounding::same(8.0)),
                             )
                             .clicked()
                         {
@@ -345,7 +343,7 @@ pub fn render_effects_studio(
 
                 ui.horizontal(|ui| {
                     if ui
-                        .selectable_label(!state.is_custom_color, "🌈 Rainbow Flow")
+                        .selectable_label(!state.is_custom_color, "Rainbow Flow")
                         .clicked()
                     {
                         state.is_custom_color = false;
@@ -355,12 +353,12 @@ pub fn render_effects_studio(
                     }
 
                     if ui
-                        .selectable_label(state.is_custom_color, "🎨 Custom Color")
+                        .selectable_label(state.is_custom_color, "Custom Solid Color")
                         .clicked()
                     {
                         state.is_custom_color = true;
                         if state.current_settings.custom_color.is_none() {
-                            state.current_settings.custom_color = Some(Color::new(0, 242, 254));
+                            state.current_settings.custom_color = Some(Color::new(168, 199, 250));
                         }
                         let _ = coordinator.set_effect(&state.current_settings);
                     }
@@ -377,19 +375,19 @@ pub fn render_effects_studio(
 
                 ui.horizontal_wrapped(|ui| {
                     for (_name, col) in QUICK_SWATCHES {
-                        let c32 = Color32::from_rgb(col.r, col.g, col.b);
+                        let c32 = egui::Color32::from_rgb(col.r, col.g, col.b);
                         let is_current = state
                             .current_settings
                             .custom_color
                             .map_or(false, |c| c == *col);
 
-                        let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::click());
+                        let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), egui::Sense::click());
                         ui.painter().rect_filled(rect, Rounding::same(6.0), c32);
 
                         let stroke = if is_current {
-                            Stroke::new(2.0_f32, Color32::WHITE)
+                            Stroke::new(2.0_f32, ThemeColors::ON_SURFACE)
                         } else {
-                            Stroke::new(1.0_f32, ThemeColors::BORDER_MUTED)
+                            Stroke::new(1.0_f32, ThemeColors::OUTLINE_VARIANT)
                         };
                         ui.painter().rect_stroke(rect, Rounding::same(6.0), stroke);
 
@@ -422,10 +420,10 @@ pub fn render_effects_studio(
                     }
 
                     if let Some(col) = state.current_settings.custom_color {
-                        let c32 = Color32::from_rgb(col.r, col.g, col.b);
-                        let (rect, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
+                        let c32 = egui::Color32::from_rgb(col.r, col.g, col.b);
+                        let (rect, _) = ui.allocate_exact_size(vec2(22.0, 22.0), egui::Sense::hover());
                         ui.painter().rect_filled(rect, Rounding::same(6.0), c32);
-                        ui.painter().rect_stroke(rect, Rounding::same(6.0), Stroke::new(1.0_f32, Color32::WHITE));
+                        ui.painter().rect_stroke(rect, Rounding::same(6.0), Stroke::new(1.0_f32, ThemeColors::OUTLINE));
                     }
                 });
             });
