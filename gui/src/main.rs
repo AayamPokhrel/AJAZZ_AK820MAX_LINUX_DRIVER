@@ -74,6 +74,9 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "ak820-gui",
         native_options,
-        Box::new(move |cc| Ok(Box::new(Ak820App::new(cc, initial_tab)))),
+        Box::new(move |cc| {
+            theme::setup_fonts(&cc.egui_ctx);
+            Ok(Box::new(Ak820App::new(cc, initial_tab)))
+        }),
     )
 }

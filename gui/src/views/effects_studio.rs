@@ -1,5 +1,5 @@
 use crate::ipc::HardwareCoordinator;
-use crate::theme::ThemeColors;
+use crate::theme::{icons, ThemeColors};
 use ajazz_rgb::color::{Color, PaletteColor};
 use ajazz_rgb::effects::{Direction, EffectMode, EffectSettings};
 use egui::{vec2, Rounding, Stroke, Ui};
@@ -65,7 +65,7 @@ pub fn render_effects_studio(
         // Effects Selector Header
         ui.horizontal(|ui| {
             ui.label(
-                egui::RichText::new("Lighting Effects Studio")
+                egui::RichText::new(format!("{}  Lighting Effects Studio", icons::LIGHTING))
                     .heading()
                     .color(ThemeColors::ON_SURFACE),
             );
@@ -83,49 +83,49 @@ pub fn render_effects_studio(
 
         ui.add_space(4.0);
         ui.label(
-            egui::RichText::new("Select an effect mode or tune parameters to synchronize with hardware.")
+            egui::RichText::new("Select an interactive reactive effect or firmware preset to synchronize with hardware.")
                 .small()
                 .color(ThemeColors::ON_SURFACE_VARIANT),
         );
 
-        ui.add_space(8.0);
+        ui.add_space(10.0);
 
         // Section 1: Interactive Typing Reactive RGB Modes
         ui.horizontal(|ui| {
             ui.label(
-                egui::RichText::new("Interactive Typing Reactive Modes")
+                egui::RichText::new(format!("{}  Interactive Typing Reactive Modes", icons::SPARKLES))
                     .strong()
                     .color(ThemeColors::PRIMARY),
             );
             ui.label(
-                egui::RichText::new("Live Keystroke Stream • 60 FPS")
+                egui::RichText::new(format!("{} Live Keystroke Stream • 60 FPS", icons::DOT_FILLED))
                     .small()
                     .color(ThemeColors::STATUS_SUCCESS),
             );
         });
         ui.add_space(2.0);
         ui.label(
-            egui::RichText::new("Real-time animations triggered dynamically by physical keystrokes.")
+            egui::RichText::new("Real-time LED animations triggered dynamically by physical keystrokes.")
                 .small()
                 .color(ThemeColors::TEXT_MUTED),
         );
         ui.add_space(6.0);
 
         let typing_effects = [
-            ("Gradient Splash", EffectMode::TypingSplash, "Dynamic gradient waves ripple outwards on typing"),
-            ("Chaos Roulette", EffectMode::TypingRoulette, "Every keypress randomly triggers lasers, ripples & sparks"),
-            ("Shockwave", EffectMode::TypingShockwave, "Radial shockwaves expanding at 500 px/s with interference"),
-            ("Thermal Heatmap", EffectMode::TypingHeatmap, "Physical heat diffusion & glowing ember blackbody ramp"),
-            ("Matrix Rain", EffectMode::TypingMatrix, "Digital matrix drops cascading down columns of pressed keys"),
-            ("Crossfire Lasers", EffectMode::TypingLaser, "Horizontal & vertical beam intersections"),
-            ("Starlight Sparks", EffectMode::TypingSparks, "Particle sparklers bursting with physics"),
-            ("Cosmic Aurora", EffectMode::TypingAurora, "Undulating ribbons swelling with keystroke rhythm"),
+            (icons::SPARKLES, "Gradient Splash", EffectMode::TypingSplash, "Dynamic gradient waves ripple outwards on typing"),
+            (icons::DICE, "Chaos Roulette", EffectMode::TypingRoulette, "Every keypress randomly triggers lasers, ripples & sparks"),
+            (icons::WAVE, "Shockwave", EffectMode::TypingShockwave, "Radial shockwaves expanding at 500 px/s with interference"),
+            (icons::BEAT, "Thermal Heatmap", EffectMode::TypingHeatmap, "Physical heat diffusion & glowing ember blackbody ramp"),
+            (icons::LIGHTING, "Matrix Rain", EffectMode::TypingMatrix, "Digital matrix drops cascading down columns of pressed keys"),
+            (icons::SLIDERS, "Crossfire Lasers", EffectMode::TypingLaser, "Horizontal & vertical beam intersections"),
+            (icons::SPARKLES, "Starlight Sparks", EffectMode::TypingSparks, "Particle sparklers bursting with physics"),
+            (icons::WAVE, "Cosmic Aurora", EffectMode::TypingAurora, "Undulating ribbons swelling with keystroke rhythm"),
         ];
 
         egui::Grid::new("typing_effects_grid")
             .spacing(vec2(8.0, 8.0))
             .show(ui, |ui| {
-                for (idx, (label, mode, tip)) in typing_effects.iter().enumerate() {
+                for (idx, (icon, label, mode, tip)) in typing_effects.iter().enumerate() {
                     let is_active = state.current_settings.mode == *mode;
                     let (fill_col, stroke_col, text_col) = if is_active {
                         (ThemeColors::PRIMARY_CONTAINER, ThemeColors::PRIMARY, ThemeColors::ON_PRIMARY_CONTAINER)
@@ -133,8 +133,11 @@ pub fn render_effects_studio(
                         (ThemeColors::SURFACE_CONTAINER, ThemeColors::OUTLINE_VARIANT, ThemeColors::ON_SURFACE)
                     };
 
+                    let btn_text = format!("{} {}", icon, label);
                     let btn = egui::Button::new(
-                        egui::RichText::new(*label).color(text_col),
+                        egui::RichText::new(btn_text)
+                            .color(text_col)
+                            .strong(),
                     )
                     .min_size(vec2(165.0, 36.0))
                     .rounding(Rounding::same(8.0))
@@ -163,9 +166,9 @@ pub fn render_effects_studio(
 
         // Section 2: Hardware Built-in Effects (17 modes)
         ui.label(
-            egui::RichText::new("Firmware Built-in Effects")
+            egui::RichText::new(format!("{}  Firmware Built-in Effects", icons::LIGHTING))
                 .strong()
-                .color(ThemeColors::ON_SURFACE_VARIANT),
+                .color(ThemeColors::ON_SURFACE),
         );
         ui.add_space(6.0);
 
@@ -232,15 +235,15 @@ pub fn render_effects_studio(
             // Left Column: Parameters
             columns[0].vertical(|ui| {
                 ui.label(
-                    egui::RichText::new("Effect Tuning & Dynamics")
+                    egui::RichText::new(format!("{}  Effect Dynamics & Tuning", icons::SLIDERS))
                         .strong()
-                        .color(ThemeColors::ON_SURFACE_VARIANT),
+                        .color(ThemeColors::ON_SURFACE),
                 );
                 ui.add_space(8.0);
 
                 // Brightness Slider (1..=5)
                 ui.horizontal(|ui| {
-                    ui.label("Brightness:");
+                    ui.label(egui::RichText::new(format!("{} Brightness:", icons::BRIGHTNESS)).color(ThemeColors::ON_SURFACE_VARIANT));
                     let resp = ui.add(
                         egui::Slider::new(&mut state.current_settings.brightness, 1..=5)
                             .show_value(true)
@@ -253,7 +256,7 @@ pub fn render_effects_studio(
 
                 // Speed Slider (1..=5)
                 ui.horizontal(|ui| {
-                    ui.label("Speed:       ");
+                    ui.label(egui::RichText::new(format!("{} Speed:      ", icons::SPEED)).color(ThemeColors::ON_SURFACE_VARIANT));
                     let resp = ui.add(
                         egui::Slider::new(&mut state.current_settings.speed, 1..=5)
                             .show_value(true)
@@ -266,7 +269,7 @@ pub fn render_effects_studio(
 
                 // Direction Toggle
                 ui.horizontal(|ui| {
-                    ui.label("Direction:  ");
+                    ui.label(egui::RichText::new("Direction:  ").color(ThemeColors::ON_SURFACE_VARIANT));
                     let is_right = state.current_settings.direction == Direction::Right;
                     if ui
                         .selectable_label(is_right, "Right")
@@ -284,17 +287,17 @@ pub fn render_effects_studio(
                     }
                 });
 
-                ui.add_space(12.0);
+                ui.add_space(14.0);
 
-                // Apply button
+                // Apply button (M3 Filled CTA Button)
                 let apply_btn = egui::Button::new(
-                    egui::RichText::new("Apply to Keyboard")
+                    egui::RichText::new(format!("{}  Apply to Keyboard", icons::CHECK))
                         .strong()
                         .color(ThemeColors::ON_PRIMARY),
                 )
                 .fill(ThemeColors::PRIMARY)
-                .min_size(vec2(220.0, 36.0))
-                .rounding(Rounding::same(8.0));
+                .min_size(vec2(220.0, 38.0))
+                .rounding(Rounding::same(9999.0));
 
                 if ui.add(apply_btn).clicked() {
                     match coordinator.set_effect(&state.current_settings) {
@@ -315,17 +318,20 @@ pub fn render_effects_studio(
             columns[1].vertical(|ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("Color Configuration")
+                        egui::RichText::new(format!("{}  Color Configuration", icons::CANVAS))
                             .strong()
-                            .color(ThemeColors::ON_SURFACE_VARIANT),
+                            .color(ThemeColors::ON_SURFACE),
                     );
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let rand_text = format!("{} Randomize Color", icons::DICE);
                         if ui
                             .add(
-                                egui::Button::new("Randomize Color")
-                                    .fill(ThemeColors::SURFACE_CONTAINER_HIGH)
-                                    .rounding(Rounding::same(8.0)),
+                                egui::Button::new(
+                                    egui::RichText::new(rand_text).color(ThemeColors::ON_SURFACE)
+                                )
+                                .fill(ThemeColors::SURFACE_CONTAINER_HIGH)
+                                .rounding(Rounding::same(8.0)),
                             )
                             .clicked()
                         {
@@ -353,7 +359,7 @@ pub fn render_effects_studio(
                     }
 
                     if ui
-                        .selectable_label(state.is_custom_color, "Custom Solid Color")
+                        .selectable_label(state.is_custom_color, format!("{} Custom Solid Color", icons::CANVAS))
                         .clicked()
                     {
                         state.is_custom_color = true;
@@ -370,7 +376,7 @@ pub fn render_effects_studio(
                 ui.label(
                     egui::RichText::new("Curated Swatches:")
                         .small()
-                        .color(ThemeColors::TEXT_MUTED),
+                        .color(ThemeColors::ON_SURFACE_VARIANT),
                 );
 
                 ui.horizontal_wrapped(|ui| {
@@ -404,7 +410,7 @@ pub fn render_effects_studio(
 
                 // Hex input
                 ui.horizontal(|ui| {
-                    ui.label("Hex Color:");
+                    ui.label(egui::RichText::new("Hex Color:").color(ThemeColors::ON_SURFACE_VARIANT));
                     let text_edit = ui.add(
                         egui::TextEdit::singleline(&mut state.hex_input)
                             .desired_width(90.0)

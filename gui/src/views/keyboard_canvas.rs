@@ -384,7 +384,8 @@ pub fn render_keyboard_canvas(
             ui.label(
                 egui::RichText::new(format!("Selected: {} keys", state.selected_keys.len()))
                     .color(ThemeColors::PRIMARY)
-                    .small(),
+                    .small()
+                    .strong(),
             );
         });
 
@@ -469,7 +470,7 @@ pub fn render_keyboard_canvas(
         painter.circle_filled(
             pos2(knob_center.x, knob_center.y - 5.0 * scale),
             1.8 * scale,
-            ThemeColors::ON_SURFACE_VARIANT,
+            Color32::WHITE,
         );
 
         // Click detection on individual keys
@@ -529,23 +530,23 @@ pub fn render_keyboard_canvas(
             let stroke = if is_selected {
                 Stroke::new(1.5 * scale, ThemeColors::PRIMARY)
             } else if is_hovered {
-                Stroke::new(1.0 * scale, ThemeColors::OUTLINE)
+                Stroke::new(1.0 * scale, Color32::WHITE)
             } else {
                 Stroke::new(1.0 * scale, ThemeColors::OUTLINE_VARIANT)
             };
             painter.rect_stroke(key_rect, rounding, stroke);
 
-            // Key Legend Text
+            // Key Legend Text (Crisp high-contrast white text for maximum readability)
             let text_color = if is_selected {
                 ThemeColors::ON_PRIMARY_CONTAINER
             } else {
-                ThemeColors::ON_SURFACE
+                Color32::WHITE
             };
 
             let font_size = if key.label.len() > 3 {
-                (8.5 * scale).max(7.0)
+                (8.5 * scale).max(7.5)
             } else {
-                (10.0 * scale).max(8.0)
+                (10.5 * scale).max(8.5)
             };
 
             painter.text(
@@ -562,7 +563,7 @@ pub fn render_keyboard_canvas(
             painter.rect(
                 m_rect,
                 Rounding::same(3.0),
-                Color32::from_rgba_premultiplied(168, 199, 250, 30),
+                Color32::from_rgba_premultiplied(168, 199, 250, 35),
                 Stroke::new(1.0_f32, ThemeColors::PRIMARY),
             );
         }

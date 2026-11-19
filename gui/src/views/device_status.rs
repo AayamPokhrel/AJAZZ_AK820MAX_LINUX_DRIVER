@@ -1,21 +1,21 @@
 use crate::ipc::{ConnectionMode, HardwareCoordinator};
-use crate::theme::ThemeColors;
+use crate::theme::{icons, ThemeColors};
 use ajazz_hid::HardwareConnection;
 use egui::{pos2, vec2, Rect, Rounding, Stroke, Ui};
 
 pub fn render_device_header(ui: &mut Ui, coordinator: &mut HardwareCoordinator) {
     ui.group(|ui| {
         ui.horizontal(|ui| {
-            // App Branding & Title
+            // App Branding & Title with Keyboard Icon
             ui.horizontal(|ui| {
                 ui.label(
-                    egui::RichText::new("AJAZZ AK820 MAX")
+                    egui::RichText::new(format!("{}  AJAZZ AK820 MAX", icons::KEYBOARD))
                         .heading()
                         .color(ThemeColors::ON_SURFACE)
                         .strong(),
                 );
                 // Subtle version tag pill
-                let (v_rect, _) = ui.allocate_exact_size(vec2(86.0, 20.0), egui::Sense::hover());
+                let (v_rect, _) = ui.allocate_exact_size(vec2(60.0, 20.0), egui::Sense::hover());
                 ui.painter().rect_filled(
                     v_rect,
                     Rounding::same(9999.0),
@@ -24,39 +24,45 @@ pub fn render_device_header(ui: &mut Ui, coordinator: &mut HardwareCoordinator) 
                 ui.painter().text(
                     v_rect.center(),
                     egui::Align2::CENTER_CENTER,
-                    "RGB Studio v1.2.0",
-                    egui::FontId::proportional(10.5),
+                    "v1.2.0",
+                    egui::FontId::proportional(11.0),
                     ThemeColors::ON_SURFACE_VARIANT,
                 );
             });
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // Re-scan / Refresh button
-                let rescan_btn = egui::Button::new("Refresh")
-                    .rounding(Rounding::same(9999.0))
-                    .min_size(vec2(72.0, 26.0));
+                // Re-scan / Refresh button with icon
+                let rescan_text = format!("{} Refresh", icons::REFRESH);
+                let rescan_btn = egui::Button::new(
+                    egui::RichText::new(rescan_text)
+                        .color(ThemeColors::ON_SURFACE)
+                        .small(),
+                )
+                .fill(ThemeColors::SURFACE_CONTAINER_HIGH)
+                .rounding(Rounding::same(9999.0))
+                .min_size(vec2(76.0, 26.0));
                 if ui.add(rescan_btn).clicked() {
                     coordinator.refresh();
                 }
 
                 ui.separator();
 
-                // Battery Indicator
+                // Battery Indicator with dynamic Material icon
                 if let Some(status) = &coordinator.status {
                     let pct = status.battery_percentage.unwrap_or(100).clamp(0, 100);
-                    let (bat_color, bat_label) = if status.is_charging {
-                        (ThemeColors::PRIMARY, format!("Charging • {}%", pct))
+                    let (bat_color, bat_icon, bat_label) = if status.is_charging {
+                        (ThemeColors::PRIMARY, icons::BATTERY_CHARGING, format!("Charging • {}%", pct))
                     } else if pct >= 50 {
-                        (ThemeColors::STATUS_SUCCESS, format!("{}%", pct))
+                        (ThemeColors::STATUS_SUCCESS, icons::BATTERY_FULL, format!("{}%", pct))
                     } else if pct >= 20 {
-                        (ThemeColors::STATUS_WARNING, format!("{}%", pct))
+                        (ThemeColors::STATUS_WARNING, icons::BATTERY_MED, format!("{}%", pct))
                     } else {
-                        (ThemeColors::STATUS_ERROR, format!("Low • {}%", pct))
+                        (ThemeColors::STATUS_ERROR, icons::BATTERY_LOW, format!("Low • {}%", pct))
                     };
 
                     ui.horizontal(|ui| {
                         ui.label(
-                            egui::RichText::new(bat_label)
+                            egui::RichText::new(format!("{} {}", bat_icon, bat_label))
                                 .small()
                                 .color(bat_color),
                         );
@@ -82,9 +88,9 @@ pub fn render_device_header(ui: &mut Ui, coordinator: &mut HardwareCoordinator) 
 
                 // Connection Mode Badge
                 let (conn_text, conn_color) = match coordinator.mode {
-                    ConnectionMode::ConnectedDaemon => ("● ak820d Service", ThemeColors::STATUS_SUCCESS),
-                    ConnectionMode::ConnectedDirectHid => ("● Direct HID", ThemeColors::PRIMARY),
-                    ConnectionMode::Disconnected => ("○ Disconnected", ThemeColors::STATUS_ERROR),
+                    ConnectionMode::ConnectedDaemon => (format!("{} ak820d Daemon", icons::DOT_FILLED), ThemeColors::STATUS_SUCCESS),
+                    ConnectionMode::ConnectedDirectHid => (format!("{} Direct HID", icons::DOT_FILLED), ThemeColors::PRIMARY),
+                    ConnectionMode::Disconnected => (format!("{} Disconnected", icons::DOT_OUTLINE), ThemeColors::STATUS_ERROR),
                 };
 
                 ui.label(
@@ -96,10 +102,10 @@ pub fn render_device_header(ui: &mut Ui, coordinator: &mut HardwareCoordinator) 
                 // Hardware Transport details (Wired vs 2.4G vs Bluetooth)
                 if let Some(info) = &coordinator.device_info {
                     let (transport_badge, badge_color) = match info.connection_mode {
-                        HardwareConnection::Wired => ("USB Wired", ThemeColors::PRIMARY),
-                        HardwareConnection::Wireless24G => ("2.4 GHz", ThemeColors::TERTIARY),
-                        HardwareConnection::Bluetooth => ("Bluetooth", ThemeColors::STATUS_SUCCESS),
-                        HardwareConnection::Unknown => ("Keyboard", ThemeColors::ON_SURFACE_VARIANT),
+                        HardwareConnection::Wired => (format!("{} USB Wired", icons::USB), ThemeColors::PRIMARY),
+                        HardwareConnection::Wireless24G => (format!("{} 2.4 GHz", icons::WIRELESS), ThemeColors::TERTIARY),
+                        HardwareConnection::Bluetooth => (format!("{} Bluetooth", icons::BLUETOOTH), ThemeColors::STATUS_SUCCESS),
+                        HardwareConnection::Unknown => ("Keyboard".to_string(), ThemeColors::ON_SURFACE_VARIANT),
                     };
                     ui.label(
                         egui::RichText::new(transport_badge)
@@ -121,8 +127,8 @@ pub fn render_hardware_settings_panel(
     ui.group(|ui| {
         ui.vertical(|ui| {
             ui.label(
-                egui::RichText::new("Hardware & Connection Configuration")
-                    .strong()
+                egui::RichText::new(format!("{}  Hardware & Connection Configuration", icons::HARDWARE))
+                    .heading()
                     .color(ThemeColors::ON_SURFACE),
             );
 
@@ -133,19 +139,19 @@ pub fn render_hardware_settings_panel(
                 ui.label(egui::RichText::new("Active Mode:").color(ThemeColors::ON_SURFACE_VARIANT));
 
                 let cur_pref = coordinator.preferred_connection;
-                if ui.selectable_label(cur_pref.is_none(), "Auto-Detect").clicked() {
+                if ui.selectable_label(cur_pref.is_none(), format!("{} Auto-Detect", icons::DOT_FILLED)).clicked() {
                     coordinator.set_hardware_mode(None);
                     *status_msg = Some(("Connection set to Auto-Detect".to_string(), true));
                 }
-                if ui.selectable_label(cur_pref == Some(HardwareConnection::Wired), "USB Wired").clicked() {
+                if ui.selectable_label(cur_pref == Some(HardwareConnection::Wired), format!("{} USB Wired", icons::USB)).clicked() {
                     coordinator.set_hardware_mode(Some(HardwareConnection::Wired));
                     *status_msg = Some(("Switched to USB Wired mode".to_string(), true));
                 }
-                if ui.selectable_label(cur_pref == Some(HardwareConnection::Wireless24G), "2.4 GHz Wireless").clicked() {
+                if ui.selectable_label(cur_pref == Some(HardwareConnection::Wireless24G), format!("{} 2.4 GHz Wireless", icons::WIRELESS)).clicked() {
                     coordinator.set_hardware_mode(Some(HardwareConnection::Wireless24G));
                     *status_msg = Some(("Switched to 2.4GHz Wireless mode".to_string(), true));
                 }
-                if ui.selectable_label(cur_pref == Some(HardwareConnection::Bluetooth), "Bluetooth").clicked() {
+                if ui.selectable_label(cur_pref == Some(HardwareConnection::Bluetooth), format!("{} Bluetooth", icons::BLUETOOTH)).clicked() {
                     coordinator.set_hardware_mode(Some(HardwareConnection::Bluetooth));
                     *status_msg = Some(("Switched to Bluetooth mode".to_string(), true));
                 }
@@ -159,9 +165,9 @@ pub fn render_hardware_settings_panel(
                 ui.columns(2, |cols| {
                     cols[0].vertical(|ui| {
                         ui.label(
-                            egui::RichText::new("Device Telemetry")
+                            egui::RichText::new(format!("{}  Device Telemetry", icons::KEYBOARD))
                                 .strong()
-                                .color(ThemeColors::ON_SURFACE_VARIANT),
+                                .color(ThemeColors::ON_SURFACE),
                         );
                         ui.add_space(4.0);
                         ui.label(format!("Device Node: {}", info.devnode));
@@ -175,9 +181,9 @@ pub fn render_hardware_settings_panel(
 
                     cols[1].vertical(|ui| {
                         ui.label(
-                            egui::RichText::new("Power Management")
+                            egui::RichText::new(format!("{}  Power Management", icons::BATTERY_FULL))
                                 .strong()
-                                .color(ThemeColors::ON_SURFACE_VARIANT),
+                                .color(ThemeColors::ON_SURFACE),
                         );
                         ui.add_space(4.0);
                         if let Some(status) = &coordinator.status {

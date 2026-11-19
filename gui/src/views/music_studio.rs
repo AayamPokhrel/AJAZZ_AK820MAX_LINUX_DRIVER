@@ -1,6 +1,6 @@
 use crate::audio_worker::AudioVisualizerWorker;
 use crate::ipc::HardwareCoordinator;
-use crate::theme::ThemeColors;
+use crate::theme::{icons, ThemeColors};
 use ajazz_audio::capture::AudioSource;
 use ajazz_audio::spectrum::{AUDIO_BANDS, BAND_LABELS};
 use ajazz_audio::visualizer::{ColorMode, ColorPalette, VisualizerConfig, VisualizerStyle, ZoneDirection};
@@ -99,7 +99,7 @@ pub fn render_music_studio(
         // Music Studio Header
         ui.horizontal(|ui| {
             ui.label(
-                egui::RichText::new("Audio Visualizer Studio")
+                egui::RichText::new(format!("{}  Audio Visualizer Studio", icons::MUSIC))
                     .heading()
                     .color(ThemeColors::ON_SURFACE),
             );
@@ -116,19 +116,26 @@ pub fn render_music_studio(
             });
         });
 
-        ui.add_space(8.0);
+        ui.add_space(4.0);
+        ui.label(
+            egui::RichText::new("Calibrated acoustic FFT spectrum analyzer streaming live audio-reactive animations to keyboard.")
+                .small()
+                .color(ThemeColors::ON_SURFACE_VARIANT),
+        );
+
+        ui.add_space(10.0);
 
         // Visualizer Style Switcher (Decoupled from Color Mode)
         let styles = [
-            ("Equalizer Spectrum", VisualizerStyle::Spectrum, "16-band calibrated logarithmic equalizer bars"),
-            ("Bass Pulse", VisualizerStyle::Pulse, "Dynamic radial energy pulsation from center"),
-            ("Ripple Wave", VisualizerStyle::Wave, "Expanding acoustic radial ripples"),
-            ("Matrix Rain", VisualizerStyle::Matrix, "Cascading acoustic matrix drops"),
-            ("Energy Burst", VisualizerStyle::Passion, "High-intensity transient flame bursts"),
+            (icons::WAVE, "Equalizer Spectrum", VisualizerStyle::Spectrum, "16-band calibrated logarithmic equalizer bars"),
+            (icons::BEAT, "Bass Pulse", VisualizerStyle::Pulse, "Dynamic radial energy pulsation from center"),
+            (icons::WAVE, "Ripple Wave", VisualizerStyle::Wave, "Expanding acoustic radial ripples"),
+            (icons::LIGHTING, "Matrix Rain", VisualizerStyle::Matrix, "Cascading acoustic matrix drops"),
+            (icons::SPARKLES, "Energy Burst", VisualizerStyle::Passion, "High-intensity transient flame bursts"),
         ];
 
         ui.horizontal_wrapped(|ui| {
-            for (label, style, tooltip) in &styles {
+            for (icon, label, style, tooltip) in &styles {
                 let is_selected = state.style == *style;
                 let (fill_col, stroke_col, text_col) = if is_selected {
                     (ThemeColors::PRIMARY_CONTAINER, ThemeColors::PRIMARY, ThemeColors::ON_PRIMARY_CONTAINER)
@@ -136,10 +143,13 @@ pub fn render_music_studio(
                     (ThemeColors::SURFACE_CONTAINER, ThemeColors::OUTLINE_VARIANT, ThemeColors::ON_SURFACE)
                 };
 
+                let btn_text = format!("{} {}", icon, label);
                 let btn = egui::Button::new(
-                    egui::RichText::new(*label).color(text_col),
+                    egui::RichText::new(btn_text)
+                        .color(text_col)
+                        .strong(),
                 )
-                .min_size(vec2(130.0, 32.0))
+                .min_size(vec2(140.0, 34.0))
                 .rounding(Rounding::same(8.0))
                 .fill(fill_col)
                 .stroke(Stroke::new(1.0_f32, stroke_col));
@@ -158,15 +168,15 @@ pub fn render_music_studio(
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("Frequency Spectrum Analyzer (25 Hz – 20 kHz)")
+                        egui::RichText::new(format!("{}  Frequency Spectrum Analyzer (25 Hz – 20 kHz)", icons::WAVE))
                             .strong()
-                            .color(ThemeColors::ON_SURFACE_VARIANT),
+                            .color(ThemeColors::ON_SURFACE),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if is_active {
                             if audio_state.beat_detected {
                                 ui.label(
-                                    egui::RichText::new("BEAT")
+                                    egui::RichText::new(format!("{} BEAT", icons::BEAT))
                                         .color(ThemeColors::STATUS_WARNING)
                                         .strong()
                                         .small(),
@@ -178,13 +188,13 @@ pub fn render_music_studio(
                                 AudioSource::Custom(s) => s.as_str(),
                             };
                             ui.label(
-                                egui::RichText::new(format!("Active • {}", src_label))
+                                egui::RichText::new(format!("{} Active • {}", icons::DOT_FILLED, src_label))
                                     .color(ThemeColors::STATUS_SUCCESS)
                                     .small(),
                             );
                         } else {
                             ui.label(
-                                egui::RichText::new("Standby")
+                                egui::RichText::new(format!("{} Standby", icons::DOT_OUTLINE))
                                     .color(ThemeColors::TEXT_MUTED)
                                     .small(),
                             );
@@ -242,7 +252,7 @@ pub fn render_music_studio(
                         label_pos,
                         egui::Align2::CENTER_CENTER,
                         BAND_LABELS[i],
-                        egui::FontId::monospace(8.0),
+                        egui::FontId::monospace(8.5),
                         ThemeColors::ON_SURFACE_VARIANT,
                     );
                 }
@@ -256,31 +266,31 @@ pub fn render_music_studio(
             // Left Column: Main Action, Audio Source & DSP Tuning
             columns[0].vertical(|ui| {
                 ui.label(
-                    egui::RichText::new("Visualizer Engine Controls")
+                    egui::RichText::new(format!("{}  Visualizer Engine Controls", icons::SLIDERS))
                         .strong()
-                        .color(ThemeColors::ON_SURFACE_VARIANT),
+                        .color(ThemeColors::ON_SURFACE),
                 );
                 ui.add_space(6.0);
 
-                // Start / Stop Master Toggle
+                // Start / Stop Master Toggle (M3 Filled Button)
                 let toggle_btn = if is_active {
                     egui::Button::new(
-                        egui::RichText::new("Stop Visualizer")
+                        egui::RichText::new(format!("{}  Stop Visualizer", icons::STOP))
                             .strong()
                             .color(ThemeColors::ON_ERROR),
                     )
                     .fill(ThemeColors::STATUS_ERROR)
-                    .min_size(vec2(220.0, 36.0))
-                    .rounding(Rounding::same(8.0))
+                    .min_size(vec2(220.0, 38.0))
+                    .rounding(Rounding::same(9999.0))
                 } else {
                     egui::Button::new(
-                        egui::RichText::new("Start Visualizer")
+                        egui::RichText::new(format!("{}  Start Visualizer", icons::PLAY))
                             .strong()
                             .color(ThemeColors::ON_PRIMARY),
                     )
                     .fill(ThemeColors::PRIMARY)
-                    .min_size(vec2(220.0, 36.0))
-                    .rounding(Rounding::same(8.0))
+                    .min_size(vec2(220.0, 38.0))
+                    .rounding(Rounding::same(9999.0))
                 };
 
                 if ui.add(toggle_btn).clicked() {
@@ -336,7 +346,8 @@ pub fn render_music_studio(
                 );
                 ui.horizontal(|ui| {
                     let is_system = state.audio_source == AudioSource::SystemLoopback;
-                    if ui.selectable_label(is_system, "Desktop Audio (Loopback)").clicked() {
+                    let sys_text = format!("{} Desktop Audio (Loopback)", icons::DESKTOP);
+                    if ui.selectable_label(is_system, sys_text).clicked() {
                         state.audio_source = AudioSource::SystemLoopback;
                         if is_active {
                             audio_worker.stop();
@@ -349,7 +360,8 @@ pub fn render_music_studio(
                         }
                     }
                     let is_mic = state.audio_source == AudioSource::Microphone;
-                    if ui.selectable_label(is_mic, "Microphone Input").clicked() {
+                    let mic_text = format!("{} Microphone Input", icons::MIC);
+                    if ui.selectable_label(is_mic, mic_text).clicked() {
                         state.audio_source = AudioSource::Microphone;
                         if is_active {
                             audio_worker.stop();
@@ -367,7 +379,7 @@ pub fn render_music_studio(
 
                 // Sensitivity Slider
                 ui.horizontal(|ui| {
-                    ui.label("Sensitivity: ");
+                    ui.label(egui::RichText::new("Sensitivity: ").color(ThemeColors::ON_SURFACE_VARIANT));
                     let changed = ui.add(
                         egui::Slider::new(&mut state.sensitivity, 0.1..=5.0)
                             .show_value(true)
@@ -381,7 +393,7 @@ pub fn render_music_studio(
 
                 // Noise Gate Slider
                 ui.horizontal(|ui| {
-                    ui.label("Noise Gate: ");
+                    ui.label(egui::RichText::new("Noise Gate:  ").color(ThemeColors::ON_SURFACE_VARIANT));
                     let changed = ui.add(
                         egui::Slider::new(&mut state.noise_gate, 0.0..=0.40)
                             .show_value(true)
@@ -395,7 +407,7 @@ pub fn render_music_studio(
 
                 // Attack / Decay Ballistics Smoothing Slider
                 ui.horizontal(|ui| {
-                    ui.label("Decay Speed: ");
+                    ui.label(egui::RichText::new("Decay Speed: ").color(ThemeColors::ON_SURFACE_VARIANT));
                     let changed = ui.add(
                         egui::Slider::new(&mut state.decay_speed, 1.0..=6.0)
                             .show_value(true)
@@ -416,7 +428,7 @@ pub fn render_music_studio(
 
                 // Target Frame Rate
                 ui.horizontal(|ui| {
-                    ui.label("Target FPS:  ");
+                    ui.label(egui::RichText::new("Target FPS:   ").color(ThemeColors::ON_SURFACE_VARIANT));
                     for target in [30, 60, 90] {
                         if ui.selectable_label(state.fps == target, format!("{} Hz", target)).clicked() {
                             state.fps = target;
@@ -429,14 +441,14 @@ pub fn render_music_studio(
             // Right Column: Decoupled Color Engine & Dynamic Modes
             columns[1].vertical(|ui| {
                 ui.label(
-                    egui::RichText::new("Visualizer Color Engine & Dynamic Modes")
+                    egui::RichText::new(format!("{}  Visualizer Color Engine & Dynamic Modes", icons::CANVAS))
                         .strong()
-                        .color(ThemeColors::ON_SURFACE_VARIANT),
+                        .color(ThemeColors::ON_SURFACE),
                 );
                 ui.add_space(6.0);
 
                 // 1. Preset Palettes
-                ui.label(egui::RichText::new("Preset Palettes:").small().color(ThemeColors::TEXT_MUTED));
+                ui.label(egui::RichText::new("Preset Palettes:").small().color(ThemeColors::ON_SURFACE_VARIANT));
                 let palettes = [
                     ("Classic Stock", ColorPalette::StockClassic),
                     ("Cyberpunk", ColorPalette::CyberpunkNeon),
@@ -458,10 +470,11 @@ pub fn render_music_studio(
                 ui.add_space(10.0);
 
                 // 2. Dynamic Random Color Modes
-                ui.label(egui::RichText::new("Dynamic Random Color Modes:").small().color(ThemeColors::TEXT_MUTED));
+                ui.label(egui::RichText::new("Dynamic Random Color Modes:").small().color(ThemeColors::ON_SURFACE_VARIANT));
 
                 let is_beat = state.color_mode == ColorMode::RandomPerKeyBeat;
-                if ui.selectable_label(is_beat, "Beat-Triggered Random Per-Key")
+                let beat_text = format!("{} Beat-Triggered Random Per-Key", icons::BEAT);
+                if ui.selectable_label(is_beat, beat_text)
                     .on_hover_text("Each key holds an independent vibrant color, re-rolling fresh colors dynamically on audio transients.")
                     .clicked()
                 {
@@ -470,7 +483,8 @@ pub fn render_music_studio(
                 }
 
                 let is_cycle = state.color_mode == ColorMode::RandomPerKeyCycle;
-                if ui.selectable_label(is_cycle, "Flowing Rainbow Per-Key")
+                let cycle_text = format!("{} Flowing Rainbow Per-Key", icons::SPARKLES);
+                if ui.selectable_label(is_cycle, cycle_text)
                     .on_hover_text("Every key is assigned an independent starting hue & drift speed.")
                     .clicked()
                 {
@@ -480,7 +494,8 @@ pub fn render_music_studio(
 
                 ui.horizontal(|ui| {
                     let is_static = state.color_mode == ColorMode::RandomPerKeyStatic;
-                    if ui.selectable_label(is_static, "Static Mosaic Per-Key")
+                    let static_text = format!("{} Static Mosaic Per-Key", icons::DICE);
+                    if ui.selectable_label(is_static, static_text)
                         .on_hover_text("Assigns randomized vibrant colors to each key.")
                         .clicked()
                     {
@@ -488,7 +503,8 @@ pub fn render_music_studio(
                         push_hot_reload(state, audio_worker, coordinator);
                     }
 
-                    if ui.button("Re-Roll Colors")
+                    let reroll_text = format!("{} Re-Roll Colors", icons::REFRESH);
+                    if ui.button(reroll_text)
                         .on_hover_text("Generate a fresh random color mosaic across the entire keyboard")
                         .clicked()
                     {
@@ -500,7 +516,7 @@ pub fn render_music_studio(
                 ui.add_space(8.0);
 
                 // 3. Multi-Stop Zone Gradients
-                ui.label(egui::RichText::new("Random Multi-Stop Zone Gradients:").small().color(ThemeColors::TEXT_MUTED));
+                ui.label(egui::RichText::new("Random Multi-Stop Zone Gradients:").small().color(ThemeColors::ON_SURFACE_VARIANT));
                 let is_zone = matches!(state.color_mode, ColorMode::RandomZoneGradient { .. });
 
                 ui.horizontal_wrapped(|ui| {
@@ -523,7 +539,8 @@ pub fn render_music_studio(
                 if is_zone {
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Shuffle Gradient")
+                        let shuffle_text = format!("{} Shuffle Gradient", icons::SHUFFLE);
+                        if ui.button(shuffle_text)
                             .on_hover_text("Instantly roll fresh vibrant color stops for the zone gradient")
                             .clicked()
                         {
@@ -531,7 +548,7 @@ pub fn render_music_studio(
                             coordinator.shuffle_music_zones();
                         }
 
-                        ui.label("Morph Speed: ");
+                        ui.label(egui::RichText::new("Morph Speed: ").color(ThemeColors::ON_SURFACE_VARIANT));
                         let changed = ui.add(
                             egui::Slider::new(&mut state.morph_speed, 0.2..=4.0)
                                 .show_value(true)
@@ -546,11 +563,11 @@ pub fn render_music_studio(
                 ui.add_space(10.0);
 
                 // 4. Custom Single & Gradient Color Pickers
-                ui.label(egui::RichText::new("Custom Gradient:").small().color(ThemeColors::TEXT_MUTED));
+                ui.label(egui::RichText::new("Custom Gradient:").small().color(ThemeColors::ON_SURFACE_VARIANT));
 
                 let is_custom_grad = matches!(state.color_mode, ColorMode::CustomGradient { .. });
-                if ui.selectable_label(is_custom_grad, "Dual-Color Custom Gradient").clicked() {
-                    let base = state.custom_tint.unwrap_or(Color::new(32, 68, 122));
+                if ui.selectable_label(is_custom_grad, format!("{} Dual-Color Custom Gradient", icons::CANVAS)).clicked() {
+                    let base = state.custom_tint.unwrap_or(Color::new(30, 63, 115));
                     let peak = state.custom_peak.unwrap_or(Color::new(168, 199, 250));
                     state.color_mode = ColorMode::CustomGradient { base, peak };
                     push_hot_reload(state, audio_worker, coordinator);
@@ -559,7 +576,7 @@ pub fn render_music_studio(
                 if let ColorMode::CustomGradient { mut base, mut peak } = state.color_mode {
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        ui.label("Base: ");
+                        ui.label(egui::RichText::new("Base: ").color(ThemeColors::ON_SURFACE_VARIANT));
                         for (_, col) in crate::views::effects_studio::QUICK_SWATCHES.iter().take(6) {
                             let c32 = egui::Color32::from_rgb(col.r, col.g, col.b);
                             let (rect, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::click());
@@ -577,7 +594,7 @@ pub fn render_music_studio(
                     });
 
                     ui.horizontal(|ui| {
-                        ui.label("Peak: ");
+                        ui.label(egui::RichText::new("Peak: ").color(ThemeColors::ON_SURFACE_VARIANT));
                         for (_, col) in crate::views::effects_studio::QUICK_SWATCHES.iter().skip(4).take(6) {
                             let c32 = egui::Color32::from_rgb(col.r, col.g, col.b);
                             let (rect, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::click());
