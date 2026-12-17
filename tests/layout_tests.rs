@@ -25,3 +25,18 @@ fn test_key_lookup() {
     let by_led = find_key_by_led(0).expect("LED 0 must be Esc");
     assert_eq!(by_led.name, "esc");
 }
+
+#[test]
+fn test_windows_scancode_mapping() {
+    assert_eq!(find_key_by_windows_scancode(1, false, 0x1B).unwrap().name, "esc");
+    assert_eq!(find_key_by_windows_scancode(17, false, b'W' as u16).unwrap().name, "w");
+    assert_eq!(find_key_by_windows_scancode(57, false, 0x20).unwrap().name, "space");
+    assert_eq!(find_key_by_windows_scancode(0x1D, true, 0xA3).unwrap().name, "rctrl");
+    assert_eq!(find_key_by_windows_scancode(0x38, true, 0xA5).unwrap().name, "ralt");
+    assert_eq!(find_key_by_windows_scancode(0x48, true, 0x26).unwrap().name, "up");
+    assert_eq!(find_key_by_windows_scancode(0x50, true, 0x28).unwrap().name, "down");
+    assert_eq!(find_key_by_windows_scancode(0x4B, true, 0x25).unwrap().name, "left");
+    assert_eq!(find_key_by_windows_scancode(0x4D, true, 0x27).unwrap().name, "right");
+    assert_eq!(find_key_by_windows_scancode(0x53, true, 0x2E).unwrap().name, "del");
+    assert_eq!(find_key_by_windows_scancode(0, false, 0x7A).unwrap().name, "f11");
+}

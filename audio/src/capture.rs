@@ -1,11 +1,17 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+#[cfg(target_os = "linux")]
 use libpulse_binding::def::BufferAttr;
+#[cfg(target_os = "linux")]
 use libpulse_binding::sample::{Format, Spec};
+#[cfg(target_os = "linux")]
 use libpulse_binding::stream::Direction;
+#[cfg(target_os = "linux")]
 use libpulse_simple_binding::Simple;
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(target_os = "linux")]
 use std::thread::{self, JoinHandle};
 use thiserror::Error;
 use tracing::{error, info, warn};
@@ -22,17 +28,20 @@ pub enum AudioError {
     PlayStream(#[from] cpal::PlayStreamError),
     #[error("device error: {0}")]
     Device(#[from] cpal::DevicesError),
+    #[cfg(target_os = "linux")]
     #[error("PulseAudio/PipeWire error: {0}")]
     Pulse(String),
+    #[error("WASAPI loopback error: {0}")]
+    Loopback(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AudioSource {
-    /// True Linux System Desktop Audio Output Loopback (@DEFAULT_MONITOR@)
+    /// System Desktop Audio Output Loopback (PulseAudio/PipeWire monitor on Linux, WASAPI loopback on Windows)
     SystemLoopback,
     /// Default Physical Microphone Input
     Microphone,
-    /// Named monitor or input device
+    /// Named monitor, loopback, or input device
     Custom(String),
 }
 
@@ -61,6 +70,7 @@ pub struct AudioSourceInfo {
 }
 
 enum BackendHandle {
+    #[cfg(target_os = "linux")]
     Pulse {
         _running: Arc<AtomicBool>,
         _thread: Option<JoinHandle<()>>,
@@ -81,33 +91,75 @@ impl AudioCapture {
     pub fn new(source: Option<AudioSource>) -> Result<Self, AudioError> {
         let src = source.unwrap_or(AudioSource::SystemLoopback);
         match src {
-            AudioSource::SystemLoopback => {
-                info!("Initializing System Desktop Audio Loopback (@DEFAULT_MONITOR@)...");
-                match Self::init_pulse_loopback(Some("@DEFAULT_MONITOR@")) {
-                    Ok(cap) => Ok(cap),
-                    Err(e) => {
-                        warn!("Could not connect to @DEFAULT_MONITOR@ ({}). Falling back to CPAL default input...", e);
-                        Self::init_cpal(None)
-                    }
-                }
-            }
+            AudioSource::SystemLoopback => Self::init_system_loopback(None),
             AudioSource::Microphone => {
                 info!("Initializing Physical Microphone input via CPAL...");
                 Self::init_cpal(None)
             }
             AudioSource::Custom(ref target) => {
                 if target.eq_ignore_ascii_case("system") || target.eq_ignore_ascii_case("loopback") {
-                    Self::init_pulse_loopback(Some("@DEFAULT_MONITOR@"))
+                    Self::init_system_loopback(None)
                 } else if target.eq_ignore_ascii_case("mic") || target.eq_ignore_ascii_case("microphone") {
                     Self::init_cpal(None)
                 } else {
-                    // Try pulse device name first, then CPAL device name
-                    Self::init_pulse_loopback(Some(target)).or_else(|_| Self::init_cpal(Some(target)))
+                    Self::init_system_loopback_exact(target).or_else(|_| Self::init_cpal(Some(target)))
                 }
             }
         }
     }
 
+    fn init_system_loopback(device_name: Option<&str>) -> Result<Self, AudioError> {
+        #[cfg(target_os = "linux")]
+        {
+            let target = device_name.unwrap_or("@DEFAULT_MONITOR@");
+            info!("Initializing System Desktop Audio Loopback ({})...", target);
+            match Self::init_pulse_loopback(Some(target)) {
+                Ok(cap) => Ok(cap),
+                Err(e) => {
+                    warn!(
+                        "Could not connect to {} ({}). Falling back to CPAL default input...",
+                        target, e
+                    );
+                    Self::init_cpal(None)
+                }
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            info!("Initializing Windows WASAPI System Desktop Audio Loopback...");
+            match Self::init_wasapi_loopback(device_name) {
+                Ok(cap) => Ok(cap),
+                Err(e) => {
+                    warn!(
+                        "Could not initialize WASAPI loopback ({}). Falling back to CPAL default input...",
+                        e
+                    );
+                    Self::init_cpal(None)
+                }
+            }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        {
+            Self::init_cpal(device_name)
+        }
+    }
+
+    fn init_system_loopback_exact(target: &str) -> Result<Self, AudioError> {
+        #[cfg(target_os = "linux")]
+        {
+            Self::init_pulse_loopback(Some(target))
+        }
+        #[cfg(target_os = "windows")]
+        {
+            Self::init_wasapi_loopback(Some(target))
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        {
+            Self::init_cpal(Some(target))
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     fn init_pulse_loopback(device_name: Option<&str>) -> Result<Self, AudioError> {
         let sample_rate = 44100;
         let spec = Spec {
@@ -162,7 +214,6 @@ impl AudioCapture {
                             for &s in &chunk {
                                 buf.push(s as f32 / 32768.0);
                             }
-                            // Ring buffer drain: keep strictly fresh window, avoid memory accumulation
                             if buf.len() > 4096 {
                                 let drain_len = buf.len() - 2048;
                                 buf.drain(0..drain_len);
@@ -196,6 +247,33 @@ impl AudioCapture {
         })
     }
 
+    #[cfg(target_os = "windows")]
+    fn init_wasapi_loopback(device_name: Option<&str>) -> Result<Self, AudioError> {
+        let host = cpal::default_host();
+        let device = if let Some(target) = device_name {
+            let needle = target.to_lowercase();
+            let mut found = None;
+            for dev in host.output_devices()? {
+                if let Ok(name) = dev.name() {
+                    if name.to_lowercase().contains(&needle) {
+                        found = Some(dev);
+                        break;
+                    }
+                }
+            }
+            found.ok_or_else(|| AudioError::Loopback(format!("output device '{}' not found", target)))?
+        } else {
+            host.default_output_device()
+                .ok_or_else(|| AudioError::Loopback("no default Windows audio output device".into()))?
+        };
+
+        let dev_name = device.name().unwrap_or_else(|_| "Default Output".to_string());
+        let config = device.default_output_config()?;
+        let display_name = format!("System Desktop Audio Loopback ({})", dev_name);
+        info!("WASAPI loopback capturing from output device: {}", dev_name);
+        Self::start_cpal_capture(device, config, display_name)
+    }
+
     fn init_cpal(device_name: Option<&str>) -> Result<Self, AudioError> {
         let host = cpal::default_host();
         let device = if let Some(target) = device_name {
@@ -217,8 +295,16 @@ impl AudioCapture {
         info!("CPAL capturing from device: {}", device_name_str);
 
         let config = device.default_input_config()?;
+        Self::start_cpal_capture(device, config, format!("Microphone ({})", device_name_str))
+    }
+
+    fn start_cpal_capture(
+        device: cpal::Device,
+        config: cpal::SupportedStreamConfig,
+        source_name: String,
+    ) -> Result<Self, AudioError> {
         let sample_rate = config.sample_rate().0;
-        let channels = config.channels() as usize;
+        let channels = config.channels().max(1) as usize;
 
         let sample_buffer = Arc::new(Mutex::new(Vec::with_capacity(16384)));
         let buf_clone = Arc::clone(&sample_buffer);
@@ -227,22 +313,27 @@ impl AudioCapture {
             error!("Audio stream error: {}", err);
         };
 
+        let push_samples = |buf: &mut Vec<f32>, iter: &mut dyn Iterator<Item = f32>| {
+            buf.extend(iter);
+            if buf.len() > 32768 {
+                let drain_len = buf.len() - 16384;
+                buf.drain(0..drain_len);
+            }
+        };
+
         let stream = match config.sample_format() {
             cpal::SampleFormat::F32 => device.build_input_stream(
                 &config.into(),
                 move |data: &[f32], _| {
                     let mut buf = buf_clone.lock().unwrap();
                     if channels > 1 {
-                        for chunk in data.chunks_exact(channels) {
-                            let mono = chunk.iter().sum::<f32>() / channels as f32;
-                            buf.push(mono);
-                        }
+                        let mut mono = data
+                            .chunks_exact(channels)
+                            .map(|chunk| chunk.iter().sum::<f32>() / channels as f32);
+                        push_samples(&mut buf, &mut mono);
                     } else {
-                        buf.extend_from_slice(data);
-                    }
-                    if buf.len() > 32768 {
-                        let drain_len = buf.len() - 16384;
-                        buf.drain(0..drain_len);
+                        let mut mono = data.iter().copied();
+                        push_samples(&mut buf, &mut mono);
                     }
                 },
                 err_fn,
@@ -253,16 +344,13 @@ impl AudioCapture {
                 move |data: &[i16], _| {
                     let mut buf = buf_clone.lock().unwrap();
                     if channels > 1 {
-                        for chunk in data.chunks_exact(channels) {
-                            let sum: f32 = chunk.iter().map(|&s| s as f32 / 32768.0).sum();
-                            buf.push(sum / channels as f32);
-                        }
+                        let mut mono = data.chunks_exact(channels).map(|chunk| {
+                            chunk.iter().map(|&s| s as f32 / 32768.0).sum::<f32>() / channels as f32
+                        });
+                        push_samples(&mut buf, &mut mono);
                     } else {
-                        buf.extend(data.iter().map(|&s| s as f32 / 32768.0));
-                    }
-                    if buf.len() > 32768 {
-                        let drain_len = buf.len() - 16384;
-                        buf.drain(0..drain_len);
+                        let mut mono = data.iter().map(|&s| s as f32 / 32768.0);
+                        push_samples(&mut buf, &mut mono);
                     }
                 },
                 err_fn,
@@ -272,12 +360,18 @@ impl AudioCapture {
                 &config.into(),
                 move |data: &[u16], _| {
                     let mut buf = buf_clone.lock().unwrap();
-                    for &s in data {
-                        buf.push((s as f32 - 32768.0) / 32768.0);
-                    }
-                    if buf.len() > 32768 {
-                        let drain_len = buf.len() - 16384;
-                        buf.drain(0..drain_len);
+                    if channels > 1 {
+                        let mut mono = data.chunks_exact(channels).map(|chunk| {
+                            chunk
+                                .iter()
+                                .map(|&s| (s as f32 - 32768.0) / 32768.0)
+                                .sum::<f32>()
+                                / channels as f32
+                        });
+                        push_samples(&mut buf, &mut mono);
+                    } else {
+                        let mut mono = data.iter().map(|&s| (s as f32 - 32768.0) / 32768.0);
+                        push_samples(&mut buf, &mut mono);
                     }
                 },
                 err_fn,
@@ -292,7 +386,7 @@ impl AudioCapture {
             _handle: BackendHandle::Cpal(stream),
             sample_buffer,
             sample_rate,
-            source_name: format!("Microphone ({})", device_name_str),
+            source_name,
         })
     }
 
@@ -314,6 +408,21 @@ impl AudioCapture {
         ];
 
         let host = cpal::default_host();
+
+        #[cfg(target_os = "windows")]
+        if let Ok(devs) = host.output_devices() {
+            for dev in devs {
+                if let Ok(name) = dev.name() {
+                    sources.push(AudioSourceInfo {
+                        id: name.clone(),
+                        name: format!("{} (Loopback)", name),
+                        is_default: false,
+                        is_loopback: true,
+                    });
+                }
+            }
+        }
+
         if let Ok(devs) = host.input_devices() {
             for dev in devs {
                 if let Ok(name) = dev.name() {
@@ -348,7 +457,6 @@ impl AudioCapture {
         } else {
             let start = buf.len() - count;
             let res = buf[start..].to_vec();
-            // Discard older queued audio chunks to ensure ZERO backlog
             buf.drain(0..start);
             res
         }

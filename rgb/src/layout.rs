@@ -245,3 +245,73 @@ pub fn find_key_by_evdev_code(code: u16) -> Option<&'static KeyDef> {
     };
     find_key_by_name(name)
 }
+
+/// Convert Windows Raw Input keyboard scan code (`RAWKEYBOARD.MakeCode` + `RI_KEY_E0` + `VKey`)
+/// to an AK820 physical key definition.
+pub fn find_key_by_windows_scancode(make_code: u16, is_e0: bool, vkey: u16) -> Option<&'static KeyDef> {
+    if is_e0 {
+        let name = match make_code {
+            0x1C => Some("enter"),
+            0x1D => Some("rctrl"),
+            0x38 => Some("ralt"),
+            0x47 => Some("home"),
+            0x48 => Some("up"),
+            0x49 => Some("pgup"),
+            0x4B => Some("left"),
+            0x4D => Some("right"),
+            0x4F => Some("end"),
+            0x50 => Some("down"),
+            0x51 => Some("pgdn"),
+            0x53 => Some("del"),
+            0x5B | 0x5C => Some("lwin"),
+            _ => None,
+        };
+        if let Some(n) = name {
+            return find_key_by_name(n);
+        }
+    } else if matches!(make_code, 1..=68 | 87 | 88) {
+        if let Some(k) = find_key_by_evdev_code(make_code) {
+            return Some(k);
+        }
+    }
+
+    // Fallback by Windows Virtual-Key code when scan code is zero or mapped specially
+    let vk_name = match vkey {
+        0x1B => "esc",
+        0x70 => "f1",
+        0x71 => "f2",
+        0x72 => "f3",
+        0x73 => "f4",
+        0x74 => "f5",
+        0x75 => "f6",
+        0x76 => "f7",
+        0x77 => "f8",
+        0x78 => "f9",
+        0x79 => "f10",
+        0x7A => "f11",
+        0x7B => "f12",
+        0x2E => "del",
+        0x24 => "home",
+        0x21 => "pgup",
+        0x22 => "pgdn",
+        0x23 => "end",
+        0x26 => "up",
+        0x28 => "down",
+        0x25 => "left",
+        0x27 => "right",
+        0x5B | 0x5C => "lwin",
+        0xA0 => "lshift",
+        0xA1 => "rshift",
+        0xA2 => "lctrl",
+        0xA3 => "rctrl",
+        0xA4 => "lalt",
+        0xA5 => "ralt",
+        0x08 => "backspace",
+        0x09 => "tab",
+        0x0D => "enter",
+        0x14 => "capslock",
+        0x20 => "space",
+        _ => return None,
+    };
+    find_key_by_name(vk_name)
+}

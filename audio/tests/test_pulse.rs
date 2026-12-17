@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 use libpulse_binding::sample::{Format, Spec};
 use libpulse_binding::stream::Direction;
 use libpulse_simple_binding::Simple;
