@@ -4,7 +4,7 @@ use thiserror::Error;
 pub enum DeviceError {
     #[error("device not found: {0}")]
     NotFound(String),
-    #[error("permission denied opening {0}; install udev rules or check user groups")]
+    #[error("permission denied opening {0}; check device permissions or close conflicting driver software")]
     PermissionDenied(String),
     #[error("I/O error on device {path}: {source}")]
     Io {

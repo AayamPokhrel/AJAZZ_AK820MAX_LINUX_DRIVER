@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_os = "windows"))]
 use std::fs;
+#[cfg(not(target_os = "windows"))]
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "windows"))]
 use tracing::{debug, trace};
 
 pub const VID_BY_TECH: u16 = 0x258A;
@@ -151,7 +154,14 @@ pub fn parse_descriptor_features(desc: &[u8]) -> (Vec<u16>, Vec<u8>) {
     (pages, reports)
 }
 
+/// Enumerate all connected Ajazz keyboards across platform HID backends
+#[cfg(target_os = "windows")]
+pub fn enumerate_devices() -> Vec<DiscoveredDevice> {
+    crate::win_hid::enumerate_devices_windows()
+}
+
 /// Enumerate all connected Ajazz keyboards from `/sys/class/hidraw`
+#[cfg(not(target_os = "windows"))]
 pub fn enumerate_devices() -> Vec<DiscoveredDevice> {
     let hidraw_dir = Path::new("/sys/class/hidraw");
     let mut devices = Vec::new();

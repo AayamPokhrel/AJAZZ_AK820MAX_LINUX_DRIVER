@@ -1,7 +1,7 @@
 use crate::discovery::{enumerate_devices, ConnectionMode, DiscoveredDevice, ProtocolVariant};
 use crate::error::DeviceError;
 use crate::protocol::*;
-use crate::transport::{HidrawTransport, Transport};
+use crate::transport::{PlatformTransport, Transport};
 use ajazz_rgb::color::Color;
 use ajazz_rgb::effects::EffectSettings;
 use ajazz_rgb::layout::TOTAL_LEDS;
@@ -25,10 +25,12 @@ impl AjazzDevice {
     ) -> Result<Self, DeviceError> {
         let devs = enumerate_devices();
         if devs.is_empty() {
-            return Err(DeviceError::NotFound(
+            let hint = if cfg!(target_os = "windows") {
+                "No Ajazz AK820 Max device detected on USB Wired, 2.4G Wireless, or Bluetooth. Check USB connection or close vendor software."
+            } else {
                 "No Ajazz AK820 Max device detected on USB Wired, 2.4G Wireless, or Bluetooth. Check connection or udev rules."
-                    .to_string(),
-            ));
+            };
+            return Err(DeviceError::NotFound(hint.to_string()));
         }
 
         // If explicit devnode was requested, find it
@@ -45,7 +47,7 @@ impl AjazzDevice {
                 "Opening specified Ajazz device: {} ({}, mode: {:?})",
                 selected.device_name, selected.devnode, selected.connection_mode
             );
-            let transport = Box::new(HidrawTransport::open(&selected.devnode)?);
+            let transport = Box::new(PlatformTransport::open(&selected.devnode)?);
             return Ok(Self {
                 transport: Arc::new(Mutex::new(transport)),
                 device_info: selected,
@@ -59,7 +61,7 @@ impl AjazzDevice {
                     "Connecting to requested {:?} mode on {} ({})",
                     mode, selected.device_name, selected.devnode
                 );
-                let transport = Box::new(HidrawTransport::open(&selected.devnode)?);
+                let transport = Box::new(PlatformTransport::open(&selected.devnode)?);
                 return Ok(Self {
                     transport: Arc::new(Mutex::new(transport)),
                     device_info: selected.clone(),
@@ -73,7 +75,7 @@ impl AjazzDevice {
         // Try Wired candidates first since physical cable is prioritized over RF dongle
         for candidate in &devs {
             if candidate.connection_mode == ConnectionMode::Wired {
-                if let Ok(mut t) = HidrawTransport::open(&candidate.devnode) {
+                if let Ok(mut t) = PlatformTransport::open(&candidate.devnode) {
                     // Test ping handshake via Report ID 5 GetPassword request
                     let ping = [0x05, 0x81, 0x00, 0x00, 0x00, 0x00];
                     if t.send_feature(&ping).is_ok() {
@@ -93,7 +95,7 @@ impl AjazzDevice {
         // Next try Wireless / Dongle candidates
         for candidate in &devs {
             if candidate.connection_mode == ConnectionMode::Wireless24G {
-                if let Ok(mut t) = HidrawTransport::open(&candidate.devnode) {
+                if let Ok(mut t) = PlatformTransport::open(&candidate.devnode) {
                     let mut buf = [0u8; 8];
                     if t.get_feature(0x06, &mut buf).is_ok() {
                         info!(
@@ -116,7 +118,7 @@ impl AjazzDevice {
             selected.device_name, selected.devnode, selected.connection_mode
         );
 
-        let transport = Box::new(HidrawTransport::open(&selected.devnode)?);
+        let transport = Box::new(PlatformTransport::open(&selected.devnode)?);
         Ok(Self {
             transport: Arc::new(Mutex::new(transport)),
             device_info: selected,

@@ -1,8 +1,12 @@
 use crate::error::DeviceError;
+#[cfg(not(target_os = "windows"))]
 use std::fs::{File, OpenOptions};
+#[cfg(not(target_os = "windows"))]
 use std::os::unix::fs::OpenOptionsExt;
+#[cfg(not(target_os = "windows"))]
 use std::os::unix::io::{AsRawFd, RawFd};
 use std::time::Duration;
+#[cfg(not(target_os = "windows"))]
 use tracing::{debug, trace};
 
 pub trait Transport: Send + Sync {
@@ -12,22 +16,32 @@ pub trait Transport: Send + Sync {
     fn get_feature(&mut self, report_id: u8, buf: &mut [u8]) -> Result<(), DeviceError>;
 }
 
+#[cfg(target_os = "windows")]
+pub use crate::win_hid::WinHidTransport as PlatformTransport;
+
+#[cfg(not(target_os = "windows"))]
+pub use HidrawTransport as PlatformTransport;
+
+#[cfg(not(target_os = "windows"))]
 // Linux ioctl numbers for hidraw feature reports
 // _IOC(_IOC_READ|_IOC_WRITE, 'H', 0x06, size)
 fn hidiocsfeature(size: usize) -> u64 {
     (3u64 << 30) | ((b'H' as u64) << 8) | 0x06 | ((size as u64) << 16)
 }
 
+#[cfg(not(target_os = "windows"))]
 // _IOC(_IOC_READ|_IOC_WRITE, 'H', 0x07, size)
 fn hidiocgfeature(size: usize) -> u64 {
     (3u64 << 30) | ((b'H' as u64) << 8) | 0x07 | ((size as u64) << 16)
 }
 
+#[cfg(not(target_os = "windows"))]
 pub struct HidrawTransport {
     path: String,
     file: File,
 }
 
+#[cfg(not(target_os = "windows"))]
 impl HidrawTransport {
     pub fn open(path: &str) -> Result<Self, DeviceError> {
         let file = OpenOptions::new()
@@ -56,10 +70,12 @@ impl HidrawTransport {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 fn to_hex_dump(data: &[u8]) -> String {
     data.iter().map(|b| format!("{:02X}", b)).collect::<Vec<_>>().join(" ")
 }
 
+#[cfg(not(target_os = "windows"))]
 impl Transport for HidrawTransport {
     fn write_packet(&mut self, pkt: &[u8]) -> Result<(), DeviceError> {
         use std::io::Write;
