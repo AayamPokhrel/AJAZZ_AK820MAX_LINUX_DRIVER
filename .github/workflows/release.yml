@@ -1,0 +1,87 @@
+name: Release Packages
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare Inno Setup
+        run: |
+          if (!(Get-Command ISCC.exe -ErrorAction SilentlyContinue) -and
+              !(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and
+              !(Test-Path "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+          }
+      - name: Build Windows installer and portable archive
+        shell: powershell
+        run: ./packaging/windows/build.ps1
+      - name: Run Windows test suite
+        run: |
+          cargo test --locked --release --target x86_64-pc-windows-msvc --config "target.x86_64-pc-windows-msvc.rustflags=['-C', 'target-feature=+crt-static']" --workspace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          if-no-files-found: error
+          path: |
+            target/windows/x86_64-pc-windows-msvc/*-setup.exe
+            target/windows/x86_64-pc-windows-msvc/*-portable.zip
+
+  linux-universal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libudev-dev libasound2-dev libpulse-dev \
+            libwayland-dev libxkbcommon-dev libgl1-mesa-dev libvulkan-dev \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev
+      - name: Run Linux test suite
+        run: cargo test --workspace --locked
+      - name: Build Linux universal archive
+        run: make package-universal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-universal
+          if-no-files-found: error
+          path: target/dist/ajazz-ak820-max-*-linux-universal.tar.gz
+
+  arch-package:
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:latest
+    timeout-minutes: 60
+    steps:
+      - name: Install Arch Linux build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed base-devel rust cargo pkgconf make git \
+            alsa-lib libpulse systemd-libs libx11 libxcursor libxrandr libxi \
+            libxkbcommon wayland vulkan-icd-loader sudo
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Arch Linux package
+        run: |
+          useradd -m -s /bin/bash builder
+          echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          su - builder -c "cd '$GITHUB_WORKSPACE' && make arch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-x86_64
+          if-no-files-found: error
+          path: target/arch/ajazz-ak820-max-*.pkg.tar.zst

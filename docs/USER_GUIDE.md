@@ -1,6 +1,6 @@
-# Ajazz AK820 Max — Linux User Guide (v1.2.0)
+# Ajazz AK820 Max — User Guide (v2.0.0)
 
-This comprehensive guide covers using, configuring, building, and packaging the native Linux software suite for the **Ajazz AK820 Max** mechanical keyboard.
+This comprehensive guide covers using, configuring, building, and packaging the cross-platform software suite for the **Ajazz AK820 Max** mechanical keyboard on Linux and Windows.
 
 ---
 
@@ -26,7 +26,7 @@ The Ajazz AK820 Max Linux suite consists of three tightly-integrated components:
 
 1. **`ak820-gui`**: A graphical studio written in Rust using `egui` and `eframe`. Provides an interactive 75% 82-key visual canvas, per-key RGB custom painting, a 20-effect lighting studio, a real-time 10-band audio FFT spectrum analyzer, and battery/power hardware controls.
 2. **`ak820ctl`**: A command-line control tool for fast status queries, shell scripts, hotkeys, and headless terminal usage.
-3. **`ak820d`**: A background user daemon communicating over a Unix domain socket (`/run/user/$UID/ajazz-ak820.sock`), handling hotplug auto-reconnection and continuous music visualization without requiring open terminals.
+3. **`ak820d`**: A background user daemon communicating over a Unix domain socket (`/run/user/$UID/ajazz-ak820.sock`) on Linux or Named Pipe (`\\.\pipe\ajazz-ak820-<user>`) on Windows, handling hardware state, typing-reactive capture, and continuous music visualization without requiring open terminals.
 
 ---
 

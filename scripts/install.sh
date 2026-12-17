@@ -55,18 +55,25 @@ do_build() {
 do_install() {
     check_root
 
-    # Ensure build binaries exist
-    if [ ! -f "$SCRIPT_DIR/target/release/ak820-gui" ] || \
-       [ ! -f "$SCRIPT_DIR/target/release/ak820ctl" ] || \
-       [ ! -f "$SCRIPT_DIR/target/release/ak820d" ]; then
-        do_build
+    local BIN_DIR=""
+    if [ -f "$SCRIPT_DIR/bin/ak820-gui" ] && \
+       [ -f "$SCRIPT_DIR/bin/ak820ctl" ] && \
+       [ -f "$SCRIPT_DIR/bin/ak820d" ]; then
+        BIN_DIR="$SCRIPT_DIR/bin"
+    else
+        if [ ! -f "$SCRIPT_DIR/target/release/ak820-gui" ] || \
+           [ ! -f "$SCRIPT_DIR/target/release/ak820ctl" ] || \
+           [ ! -f "$SCRIPT_DIR/target/release/ak820d" ]; then
+            do_build
+        fi
+        BIN_DIR="$SCRIPT_DIR/target/release"
     fi
 
     log_info "Installing binaries into ${PREFIX}/bin/..."
     install -d "${PREFIX}/bin"
-    install -m 755 "$SCRIPT_DIR/target/release/ak820-gui" "${PREFIX}/bin/ak820-gui"
-    install -m 755 "$SCRIPT_DIR/target/release/ak820ctl" "${PREFIX}/bin/ak820ctl"
-    install -m 755 "$SCRIPT_DIR/target/release/ak820d" "${PREFIX}/bin/ak820d"
+    install -m 755 "$BIN_DIR/ak820-gui" "${PREFIX}/bin/ak820-gui"
+    install -m 755 "$BIN_DIR/ak820ctl" "${PREFIX}/bin/ak820ctl"
+    install -m 755 "$BIN_DIR/ak820d" "${PREFIX}/bin/ak820d"
 
     log_info "Installing udev rules..."
     local UDEV_DIR="/etc/udev/rules.d"
@@ -111,7 +118,7 @@ do_install() {
         gtk-update-icon-cache -q -t -f "${PREFIX}/share/icons/hicolor" 2>/dev/null || true
     fi
 
-    log_success "Installation of Ajazz AK820 Max Suite v1.2.0 completed successfully!"
+    log_success "Installation of Ajazz AK820 Max Suite v2.0.0 completed successfully!"
     echo
     echo -e "  To launch the GUI:          ${BOLD}ak820-gui${RESET}"
     echo -e "  To query keyboard status:   ${BOLD}ak820ctl status${RESET}"

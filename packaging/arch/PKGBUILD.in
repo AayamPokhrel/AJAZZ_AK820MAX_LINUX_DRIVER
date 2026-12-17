@@ -1,0 +1,25 @@
+# Maintainer: Aayam Pokhrel <pokhrelaayam1010@gmail.com>
+pkgname=ajazz-ak820-max
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Userspace driver, GUI studio, and RGB music visualizer for Ajazz AK820 Max mechanical keyboards'
+arch=('x86_64')
+url='https://github.com/AayamPokhrel/AJAZZ_AK820MAX_LINUX_DRIVER'
+license=('MIT' 'Apache-2.0')
+depends=(
+    'alsa-lib'
+    'libpulse'
+    'systemd-libs'
+    'libx11'
+    'libxcursor'
+    'libxrandr'
+    'libxi'
+    'libxkbcommon'
+    'wayland'
+    'vulkan-icd-loader'
+)
+options=('!debug' '!strip')
+
+package() {
+    make -C "$AJAZZ_ROOT" install-pkg PREFIX=/usr DESTDIR="$pkgdir" CARGO_TARGET_DIR="$AJAZZ_TARGET"
+}

@@ -1,13 +1,14 @@
 # Maintainer: Aayam Pokhrel <pokhrelaayam1010@gmail.com>
 pkgname=ajazz-ak820-max
-pkgver=1.2.0
+pkgver=2.0.0
 pkgrel=1
-pkgdesc="Native Linux driver, GUI studio, and RGB music visualizer for Ajazz AK820 Max mechanical keyboards"
+pkgdesc="Userspace driver, GUI studio, and RGB music visualizer for Ajazz AK820 Max mechanical keyboards"
 arch=('x86_64' 'aarch64')
 url="https://github.com/AayamPokhrel/AJAZZ_AK820MAX_LINUX_DRIVER"
 license=('MIT' 'Apache-2.0')
 depends=(
     'alsa-lib'
+    'libpulse'
     'systemd-libs'
     'libx11'
     'libxcursor'
@@ -17,22 +18,22 @@ depends=(
     'wayland'
     'vulkan-icd-loader'
 )
-makedepends=('cargo' 'pkg-config')
+makedepends=('cargo' 'pkgconf')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 build() {
-    cd "$srcdir/$pkgname-$pkgver"
-    cargo build --release --workspace
+    cd "$srcdir/AJAZZ_AK820MAX_LINUX_DRIVER-$pkgver"
+    cargo build --release --locked --workspace
 }
 
 check() {
-    cd "$srcdir/$pkgname-$pkgver"
-    cargo test --workspace
+    cd "$srcdir/AJAZZ_AK820MAX_LINUX_DRIVER-$pkgver"
+    cargo test --workspace --locked
 }
 
 package() {
-    cd "$srcdir/$pkgname-$pkgver"
+    cd "$srcdir/AJAZZ_AK820MAX_LINUX_DRIVER-$pkgver"
 
     # Install binaries
     install -Dm755 target/release/ak820-gui "$pkgdir/usr/bin/ak820-gui"
@@ -55,6 +56,7 @@ package() {
             "$pkgdir/usr/share/icons/hicolor/$size/apps/ajazz-ak820-max.png"
     done
 
-    # Install license
-    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    # Install licenses
+    install -Dm644 LICENSE-MIT "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
+    install -Dm644 LICENSE-APACHE "$pkgdir/usr/share/licenses/$pkgname/LICENSE-APACHE"
 }

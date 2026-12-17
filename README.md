@@ -1,8 +1,8 @@
-# Ajazz AK820 Max — Linux Userspace Driver and Control Suite
+# Ajazz AK820 Max — Cross-Platform Userspace Driver and Control Suite
 
-A native Linux userspace driver, graphical control studio (`ak820-gui`), command-line utility (`ak820ctl`), and background daemon (`ak820d`) for the Ajazz AK820 Max mechanical keyboard.
+A native cross-platform (Linux & Windows) userspace driver, graphical control studio (`ak820-gui`), command-line utility (`ak820ctl`), and background daemon (`ak820d`) for the Ajazz AK820 Max mechanical keyboard.
 
-This software serves as a native replacement for the vendor's Windows-only configuration utility (`DeviceDriver.exe` / `OemDrv.exe`). It supports both the BY-COMBO / SinoWealth and Shinetek / EVision hardware revisions in wired and 2.4 GHz wireless modes.
+This software serves as a native replacement for the vendor's proprietary configuration utility (`DeviceDriver.exe` / `OemDrv.exe`). It supports both the BY-COMBO / SinoWealth and Shinetek / EVision hardware revisions in wired and 2.4 GHz wireless modes.
 
 ---
 
@@ -21,12 +21,12 @@ This software serves as a native replacement for the vendor's Windows-only confi
 
 The project is structured as a modular Rust workspace:
 
-- **`hid` (`ajazz-hid`)**: Hardware abstraction layer interacting directly with Linux `/dev/hidraw` nodes via `hidapi` and `rusb`. Implements automatic protocol negotiation, device probing, multi-interface filtering, and 1:1 vendor binary packet serialization.
+- **`hid` (`ajazz-hid`)**: Hardware abstraction layer interacting directly with Linux `/dev/hidraw` nodes via ioctls and with Windows HID collections via native Win32 SetupAPI + `hid.dll` (`HidD_SetFeature`, `HidD_GetFeature`, overlapped `WriteFile`/`ReadFile`) with automatic sibling Top-Level Collection routing. Implements automatic protocol negotiation, device probing, multi-interface filtering, and 1:1 vendor binary packet serialization.
 - **`rgb` (`ajazz-rgb`)**: Lighting subsystem implementing the 20 built-in hardware animations, custom 82-key matrix coordinate mapping, spatial gradient rendering, and real-time typing-reactive effect generators.
-- **`audio` (`ajazz-audio`)**: Audio capture and signal processing pipeline using `cpal` to capture system desktop audio output (PipeWire or PulseAudio monitor loopbacks). Implements a real-time FFT spectrum analyzer with pink-noise tilt compensation and automatic gain control (AGC), mapped to physical keyboard column frequencies.
-- **`daemon` (`ak820d`)**: Background user service that monitors device hotplugging, manages sleep timers, captures non-blocking keyboard input events via `evdev` for typing-reactive animations, and exposes a Unix domain socket (`$XDG_RUNTIME_DIR/ajazz-ak820.sock`) for client IPC.
+- **`audio` (`ajazz-audio`)**: Audio capture and signal processing pipeline using PipeWire/PulseAudio monitor loopbacks on Linux and WASAPI output loopback (`cpal`) on Windows. Implements a real-time 16-band FFT spectrum analyzer with pink-noise tilt compensation and automatic gain control (AGC), mapped to physical keyboard column frequencies.
+- **`daemon` (`ak820d`)**: Background user service that manages device connections, sleep timers, hardware-level typing-reactive animations (`evdev` on Linux, Raw Input `WM_INPUT` with `RIDEV_INPUTSINK` on Windows), and client IPC over Unix domain sockets (`$XDG_RUNTIME_DIR/ajazz-ak820.sock`) or Windows Named Pipes (`\\.\pipe\ajazz-ak820-<user>`).
 - **`cli` (`ak820ctl`)**: Terminal utility providing hardware status queries, lighting configuration, solid color assignment, sleep management, and terminal-based music visualization. Communicates with `ak820d` via IPC when running, with automatic fallback to direct HID access.
-- **`gui` (`ak820-gui`)**: Hardware-accelerated graphical interface built with `egui` and `eframe`. Supports native Wayland and X11 display servers, providing an interactive 75% canvas editor, lighting browser, audio visualizer controls, and battery telemetry.
+- **`gui` (`ak820-gui`)**: Hardware-accelerated graphical interface built with `egui` and `eframe` (Wayland/X11 on Linux, Win32/OpenGL on Windows), providing an interactive 75% canvas editor, lighting browser, audio visualizer controls, and battery telemetry.
 
 ---
 
@@ -87,6 +87,13 @@ sudo dnf install pkgconf-pkg-config systemd-devel alsa-lib-devel pulseaudio-libs
 ---
 
 ## Installation & Setup
+
+### Pre-built Releases (`v2.0.0`)
+
+Download from [GitHub Releases](https://github.com/AayamPokhrel/AJAZZ_AK820MAX_LINUX_DRIVER/releases/latest):
+- **Windows (x64)**: Run `AjazzAK820Max-2.0.0-x64-setup.exe` (installer with optional startup daemon & PATH integration) or extract `AjazzAK820Max-2.0.0-x64-portable.zip`. No extra drivers required.
+- **Arch Linux (`x86_64`)**: Install `ajazz-ak820-max-2.0.0-1-x86_64.pkg.tar.zst` with `sudo pacman -U ./ajazz-ak820-max-2.0.0-1-x86_64.pkg.tar.zst`.
+- **Linux Universal (`x86_64`)**: Extract `ajazz-ak820-max-2.0.0-linux-universal.tar.gz` and run `sudo ./scripts/install.sh install`.
 
 ### NixOS (Flake Module)
 

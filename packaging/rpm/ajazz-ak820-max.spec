@@ -1,5 +1,5 @@
 Name:           ajazz-ak820-max
-Version:        1.2.0
+Version:        2.0.0
 Release:        1%{?dist}
 Summary:        Native Linux driver, GUI studio, and RGB music visualizer for Ajazz AK820 Max
 
@@ -75,7 +75,7 @@ update-desktop-database %{_datadir}/applications || :
 gtk-update-icon-cache -q -t -f %{_datadir}/icons/hicolor || :
 
 %files
-%license LICENSE
+%license LICENSE-MIT LICENSE-APACHE
 %doc README.md docs/
 %{_bindir}/ak820-gui
 %{_bindir}/ak820ctl
@@ -87,6 +87,10 @@ gtk-update-icon-cache -q -t -f %{_datadir}/icons/hicolor || :
 %{_datadir}/icons/hicolor/*/apps/ajazz-ak820-max.png
 
 %changelog
+* Thu Dec 17 2026 Aayam Pokhrel <pokhrelaayam1010@gmail.com> - 2.0.0-1
+- Added full Windows hardware-level HID transport, WASAPI system audio loopback, Windows Raw Input typing capture, Named Pipe IPC, and Windows installer/portable packaging.
+- Added universal Linux release tarball and automated Arch Linux packaging.
+
 * Fri Oct 30 2026 Aayam Pokhrel <pokhrelaayam1010@gmail.com> - 1.2.0-1
 - Interactive typing reactive RGB modes in Lighting Effects Studio (Random Gradient Splash, Chaos Roulette, Shockwave, Heatmap, Matrix Rain, Crossfire, Sparks, Aurora).
 - Fixed mismatched hardware effect mode mappings from kb-k600t.xml.

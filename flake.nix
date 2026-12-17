@@ -1,5 +1,5 @@
 {
-  description = "Complete native Linux userspace driver, GUI studio, and RGB music visualizer for Ajazz AK820 Max";
+  description = "Cross-platform userspace driver, GUI studio, and RGB music visualizer for Ajazz AK820 Max";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -65,7 +65,7 @@
 
           shellHook = ''
             echo "=========================================================="
-            echo " Ajazz AK820 Max Native Linux Studio (v1.2.0) Environment "
+            echo " Ajazz AK820 Max Native Linux Studio (v2.0.0) Environment "
             echo "=========================================================="
             echo "Run 'cargo run --bin ak820-gui' to launch the GUI."
             echo "Run 'cargo run --bin ak820ctl -- status' to probe the keyboard."
