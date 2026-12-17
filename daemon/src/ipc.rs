@@ -1,7 +1,9 @@
 use ajazz_hid::{DeviceStatus, DiscoveredDevice};
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
 use std::path::PathBuf;
 
+#[cfg(unix)]
 pub fn default_socket_path() -> PathBuf {
     if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR") {
         let p = PathBuf::from(runtime_dir).join("ajazz-ak820.sock");
@@ -13,6 +15,20 @@ pub fn default_socket_path() -> PathBuf {
     }
     let uid = unsafe { libc::getuid() };
     PathBuf::from(format!("/tmp/ajazz-ak820-{}.sock", uid))
+}
+
+#[cfg(windows)]
+pub fn default_pipe_name() -> String {
+    let user = std::env::var("USERNAME")
+        .unwrap_or_else(|_| "user".to_string())
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect::<String>();
+    if user.is_empty() {
+        r"\\.\pipe\ajazz-ak820".to_string()
+    } else {
+        format!(r"\\.\pipe\ajazz-ak820-{user}")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -24,7 +24,7 @@ pub fn render_device_header(ui: &mut Ui, coordinator: &mut HardwareCoordinator) 
                 ui.painter().text(
                     v_rect.center(),
                     egui::Align2::CENTER_CENTER,
-                    "v1.2.0",
+                    concat!("v", env!("CARGO_PKG_VERSION")),
                     egui::FontId::proportional(11.0),
                     ThemeColors::ON_SURFACE_VARIANT,
                 );
@@ -209,9 +209,11 @@ pub fn render_hardware_settings_panel(
                     egui::RichText::new("No AK820 Max keyboard detected.")
                         .color(ThemeColors::STATUS_WARNING),
                 );
-                ui.label(
-                    "Please ensure the USB-C cable or 2.4GHz USB dongle is connected, and your user has access to /dev/hidraw*.",
-                );
+                ui.label(if cfg!(target_os = "windows") {
+                    "Please ensure the USB-C cable or 2.4GHz USB dongle is connected and no conflicting driver holds exclusive access."
+                } else {
+                    "Please ensure the USB-C cable or 2.4GHz USB dongle is connected, and your user has access to /dev/hidraw*."
+                });
             }
 
             ui.add_space(12.0);

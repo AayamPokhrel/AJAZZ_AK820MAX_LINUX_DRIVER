@@ -1,3 +1,5 @@
+#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+
 mod app;
 mod audio_worker;
 mod ipc;
@@ -11,9 +13,9 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[derive(Parser, Debug)]
 #[command(name = "ak820-gui")]
-#[command(author = "Ajazz Linux Community")]
-#[command(version = "1.2.0")]
-#[command(about = "Native Linux GUI for Ajazz AK820 Max Keyboard RGB & Music Visualizer")]
+#[command(author = "Aayam Pokhrel")]
+#[command(version = env!("CARGO_PKG_VERSION"))]
+#[command(about = "Cross-platform GUI for Ajazz AK820 Max Keyboard RGB & Music Visualizer")]
 struct CliArgs {
     /// Initial tab to open (effects, music, canvas, hardware)
     #[arg(short, long)]

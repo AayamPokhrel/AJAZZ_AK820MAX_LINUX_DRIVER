@@ -1,3 +1,5 @@
+#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+
 mod ipc;
 
 use ajazz_audio::capture::AudioSource;
@@ -6,25 +8,34 @@ use ajazz_audio::{AudioCapture, FFT_SIZE, MusicRenderer, SpectrumAnalyzer};
 use ajazz_hid::{AjazzDevice, DeviceError, DeviceStatus, HardwareConnection, PowerState};
 use ajazz_rgb::color::{Color, PaletteColor};
 use ajazz_rgb::effects::{Direction, EffectMode, EffectSettings};
-use ajazz_rgb::layout::{find_key_by_evdev_code, find_key_by_name, TOTAL_LEDS};
+#[cfg(not(target_os = "windows"))]
+use ajazz_rgb::layout::find_key_by_evdev_code;
+#[cfg(target_os = "windows")]
+use ajazz_rgb::layout::find_key_by_windows_scancode;
+use ajazz_rgb::layout::{find_key_by_name, TOTAL_LEDS};
 use ajazz_rgb::storage::PersistentConfig;
 use ajazz_rgb::typing::{TypingEngine, TypingMode};
 use clap::Parser;
-use ipc::{default_socket_path, DaemonRequest, DaemonResponse};
+#[cfg(unix)]
+use ipc::default_socket_path;
+#[cfg(windows)]
+use ipc::default_pipe_name;
+use ipc::{DaemonRequest, DaemonResponse};
 use std::path::PathBuf;
 use std::str::FromStr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+#[cfg(unix)]
 use tokio::net::UnixListener;
 use tokio::sync::Mutex;
 use tracing::{error, info, warn};
 
 #[derive(Parser, Debug)]
-#[command(name = "ak820d", about = "Ajazz AK820 Max native Linux background daemon")]
+#[command(name = "ak820d", version = env!("CARGO_PKG_VERSION"), about = "Ajazz AK820 Max cross-platform background driver daemon")]
 struct Args {
-    #[arg(short, long, help = "Custom Unix domain socket path")]
+    #[arg(short, long, help = "Custom IPC socket path (Unix) or named pipe path (Windows)")]
     socket: Option<PathBuf>,
 
     #[arg(short, long, help = "Preferred connection mode: wired, 2.4g, bluetooth, auto")]
@@ -34,6 +45,7 @@ struct Args {
     verbose: bool,
 }
 
+#[cfg(not(target_os = "windows"))]
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 struct LinuxInputEvent {
@@ -44,6 +56,7 @@ struct LinuxInputEvent {
     value: i32,
 }
 
+#[cfg(not(target_os = "windows"))]
 fn find_keyboard_evdev_path() -> Option<PathBuf> {
     let direct_candidates = [
         "/dev/input/by-id/usb-BY_Tech_Gaming_Keyboard-event-kbd",
@@ -90,6 +103,176 @@ fn find_keyboard_evdev_path() -> Option<PathBuf> {
     None
 }
 
+#[cfg(target_os = "windows")]
+mod win_input {
+    use super::*;
+    use std::cell::RefCell;
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::Input::{
+        GetRawInputData, RegisterRawInputDevices, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE,
+        RAWINPUTHEADER, RIDEV_INPUTSINK, RID_INPUT, RIM_TYPEKEYBOARD,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+        PostMessageW, PostQuitMessage, RegisterClassW, TranslateMessage, HWND_MESSAGE, MSG,
+        RI_KEY_BREAK, RI_KEY_E0, WM_CLOSE, WM_DESTROY, WM_INPUT, WNDCLASSW,
+    };
+
+    thread_local! {
+        static ENGINE_TLS: RefCell<Option<Arc<parking_lot::Mutex<TypingEngine>>>> = const { RefCell::new(None) };
+    }
+
+    unsafe extern "system" fn wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_INPUT => {
+                let mut size = std::mem::size_of::<RAWINPUT>() as u32;
+                let mut raw: RAWINPUT = std::mem::zeroed();
+                let header_size = std::mem::size_of::<RAWINPUTHEADER>() as u32;
+                let res = GetRawInputData(
+                    lparam as HRAWINPUT,
+                    RID_INPUT,
+                    (&mut raw as *mut RAWINPUT).cast(),
+                    &mut size,
+                    header_size,
+                );
+                if res != u32::MAX && raw.header.dwType == RIM_TYPEKEYBOARD {
+                    let kb = raw.data.keyboard;
+                    let is_break = (kb.Flags & RI_KEY_BREAK as u16) != 0;
+                    if !is_break {
+                        let is_e0 = (kb.Flags & RI_KEY_E0 as u16) != 0;
+                        if let Some(key) = find_key_by_windows_scancode(kb.MakeCode, is_e0, kb.VKey) {
+                            ENGINE_TLS.with(|cell| {
+                                if let Some(ref eng) = *cell.borrow() {
+                                    eng.lock().on_key_down(
+                                        key.hw_idx,
+                                        key.row,
+                                        key.col,
+                                        key.rect.center_x(),
+                                        key.rect.center_y(),
+                                    );
+                                }
+                            });
+                        }
+                    }
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_CLOSE => {
+                DestroyWindow(hwnd);
+                0
+            }
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                0
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    }
+
+    pub fn run_raw_input_loop(
+        active_input: Arc<AtomicBool>,
+        engine_input: Arc<parking_lot::Mutex<TypingEngine>>,
+        hwnd_store: Arc<AtomicIsize>,
+    ) {
+        info!("Daemon Windows Raw Input keyboard listener thread started");
+        ENGINE_TLS.with(|cell| {
+            *cell.borrow_mut() = Some(engine_input);
+        });
+
+        let class_name: Vec<u16> = "AjazzAk820RawInputSink\0".encode_utf16().collect();
+        let hinstance = unsafe { GetModuleHandleW(null()) };
+
+        let wc = WNDCLASSW {
+            style: 0,
+            lpfnWndProc: Some(wnd_proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: hinstance,
+            hIcon: null_mut(),
+            hCursor: null_mut(),
+            hbrBackground: null_mut(),
+            lpszMenuName: null(),
+            lpszClassName: class_name.as_ptr(),
+        };
+        unsafe {
+            RegisterClassW(&wc);
+        }
+
+        let hwnd = unsafe {
+            CreateWindowExW(
+                0,
+                class_name.as_ptr(),
+                class_name.as_ptr(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                null_mut(),
+                hinstance,
+                null(),
+            )
+        };
+
+        if hwnd.is_null() {
+            error!("Failed to create Windows Raw Input message window: {}", std::io::Error::last_os_error());
+            ENGINE_TLS.with(|cell| {
+                *cell.borrow_mut() = None;
+            });
+            return;
+        }
+
+        hwnd_store.store(hwnd as isize, Ordering::SeqCst);
+
+        let rid = RAWINPUTDEVICE {
+            usUsagePage: 0x01,
+            usUsage: 0x06,
+            dwFlags: RIDEV_INPUTSINK,
+            hwndTarget: hwnd,
+        };
+        if unsafe { RegisterRawInputDevices(&rid, 1, std::mem::size_of::<RAWINPUTDEVICE>() as u32) } == 0 {
+            error!("RegisterRawInputDevices failed: {}", std::io::Error::last_os_error());
+        } else {
+            info!("Registered global Windows Raw Input keyboard sink (RIDEV_INPUTSINK)");
+        }
+
+        let mut msg: MSG = unsafe { std::mem::zeroed() };
+        while active_input.load(Ordering::SeqCst) {
+            let ret = unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) };
+            if ret <= 0 {
+                break;
+            }
+            unsafe {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+
+        hwnd_store.store(0, Ordering::SeqCst);
+        ENGINE_TLS.with(|cell| {
+            *cell.borrow_mut() = None;
+        });
+        info!("Daemon Windows Raw Input keyboard listener thread exited");
+    }
+
+    pub fn stop_raw_input_loop(hwnd_store: &AtomicIsize) {
+        let raw = hwnd_store.swap(0, Ordering::SeqCst);
+        if raw != 0 {
+            unsafe {
+                PostMessageW(raw as HWND, WM_CLOSE, 0, 0);
+            }
+        }
+    }
+}
+
 struct DaemonState {
     device: Option<Arc<AjazzDevice>>,
     preferred_mode: Option<HardwareConnection>,
@@ -111,6 +294,7 @@ struct DaemonState {
     typing_input_handle: Option<std::thread::JoinHandle<()>>,
     typing_engine: Arc<parking_lot::Mutex<TypingEngine>>,
     typing_brightness: Arc<std::sync::atomic::AtomicU8>,
+    typing_hwnd: Arc<AtomicIsize>,
     last_settings: EffectSettings,
     persistent_config: PersistentConfig,
 }
@@ -150,6 +334,7 @@ impl DaemonState {
             typing_input_handle: None,
             typing_engine: Arc::new(parking_lot::Mutex::new(TypingEngine::new(TypingMode::RandomGradientSplash))),
             typing_brightness: Arc::new(std::sync::atomic::AtomicU8::new(5)),
+            typing_hwnd: Arc::new(AtomicIsize::new(0)),
             last_settings,
             persistent_config: cfg,
         }
@@ -214,6 +399,8 @@ impl DaemonState {
     fn stop_typing(&mut self) {
         if self.typing_active.swap(false, Ordering::SeqCst) {
             info!("Stopping background interactive typing stream");
+            #[cfg(target_os = "windows")]
+            win_input::stop_raw_input_loop(&self.typing_hwnd);
             if let Some(h) = self.typing_handle.take() {
                 let _ = h.join();
             }
@@ -261,8 +448,16 @@ impl DaemonState {
         let bri_arc = Arc::clone(&self.typing_brightness);
         let dev_clone = Arc::clone(&dev);
 
-        // 1. evdev keyboard input listener thread
+        // 1. OS keyboard input listener thread (evdev on Linux, Raw Input on Windows)
+        let hwnd_store = Arc::clone(&self.typing_hwnd);
+        #[cfg(target_os = "windows")]
         let input_handle = std::thread::spawn(move || {
+            win_input::run_raw_input_loop(active_input, engine_input, hwnd_store);
+        });
+
+        #[cfg(not(target_os = "windows"))]
+        let input_handle = std::thread::spawn(move || {
+            let _ = hwnd_store;
             info!("Daemon evdev keyboard input listener thread started");
             while active_input.load(Ordering::SeqCst) {
                 let path_opt = find_keyboard_evdev_path();
@@ -467,6 +662,13 @@ impl DaemonState {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        windows_sys::Win32::System::Console::AttachConsole(
+            windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS,
+        );
+    }
+
     let args = Args::parse();
 
     let env_filter = if args.verbose { "debug" } else { "info" };
@@ -479,19 +681,40 @@ async fn main() -> anyhow::Result<()> {
 
     info!("Starting Ajazz AK820 Max userspace driver daemon");
 
+    let pref_mode = args.mode.as_deref().and_then(HardwareConnection::from_str_case);
+    let state = Arc::new(Mutex::new(DaemonState::new(pref_mode)));
+
+    #[cfg(unix)]
     let socket_path = args.socket.unwrap_or_else(default_socket_path);
+    #[cfg(unix)]
     if socket_path.exists() {
         let _ = std::fs::remove_file(&socket_path);
     }
+    #[cfg(unix)]
     if let Some(parent) = socket_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
 
-    let listener = UnixListener::bind(&socket_path)?;
-    info!("Daemon listening on Unix socket: {}", socket_path.display());
+    #[cfg(unix)]
+    let listener = {
+        let l = UnixListener::bind(&socket_path)?;
+        info!("Daemon listening on Unix socket: {}", socket_path.display());
+        l
+    };
 
-    let pref_mode = args.mode.as_deref().and_then(HardwareConnection::from_str_case);
-    let state = Arc::new(Mutex::new(DaemonState::new(pref_mode)));
+    #[cfg(windows)]
+    let pipe_name = args
+        .socket
+        .as_ref()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(default_pipe_name);
+    #[cfg(windows)]
+    let mut server = {
+        use tokio::net::windows::named_pipe::ServerOptions;
+        let s = ServerOptions::new().first_pipe_instance(true).create(&pipe_name)?;
+        info!("Daemon listening on Windows Named Pipe: {}", pipe_name);
+        s
+    };
 
     // Try initial connection
     {
@@ -516,6 +739,7 @@ async fn main() -> anyhow::Result<()> {
             info!("Received shutdown signal (Ctrl+C)");
         }
         _ = async {
+            #[cfg(unix)]
             loop {
                 match listener.accept().await {
                     Ok((stream, _)) => {
@@ -532,23 +756,54 @@ async fn main() -> anyhow::Result<()> {
                     }
                 }
             }
+            #[cfg(windows)]
+            loop {
+                use tokio::net::windows::named_pipe::ServerOptions;
+                match server.connect().await {
+                    Ok(()) => {
+                        let next = match ServerOptions::new().create(&pipe_name) {
+                            Ok(n) => n,
+                            Err(e) => {
+                                error!("Named pipe re-create error: {}", e);
+                                tokio::time::sleep(Duration::from_millis(100)).await;
+                                break;
+                            }
+                        };
+                        let connected = std::mem::replace(&mut server, next);
+                        let st_ref = Arc::clone(&state_clone);
+                        tokio::spawn(async move {
+                            if let Err(e) = handle_client(connected, st_ref).await {
+                                error!("Error handling client request: {}", e);
+                            }
+                        });
+                    }
+                    Err(e) => {
+                        error!("Named pipe accept error: {}", e);
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                }
+            }
         } => {}
     }
 
     info!("Cleaning up daemon resources");
     let mut st = state.lock().await;
     st.stop_all_streaming();
+    #[cfg(unix)]
     let _ = std::fs::remove_file(&socket_path);
     info!("Daemon terminated gracefully");
 
     Ok(())
 }
 
-async fn handle_client(
-    stream: tokio::net::UnixStream,
+async fn handle_client<S>(
+    stream: S,
     state: Arc<Mutex<DaemonState>>,
-) -> anyhow::Result<()> {
-    let (reader, mut writer) = stream.into_split();
+) -> anyhow::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let (reader, mut writer) = tokio::io::split(stream);
     let mut lines = BufReader::new(reader).lines();
 
     while let Some(line) = lines.next_line().await? {

@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 #[derive(Parser, Debug)]
 #[command(
     name = "ak820ctl",
-    author = "Antigravity Systems Team",
-    version = "1.2.0",
-    about = "Native Linux CLI control utility for Ajazz AK820 Max mechanical keyboards (Tri-Mode: Wired, 2.4G, Bluetooth)"
+    author = "Aayam Pokhrel",
+    version = env!("CARGO_PKG_VERSION"),
+    about = "Cross-platform CLI control utility for Ajazz AK820 Max mechanical keyboards (Tri-Mode: Wired, 2.4G, Bluetooth)"
 )]
 struct Cli {
     #[arg(
@@ -33,7 +33,7 @@ struct Cli {
         short,
         long,
         global = true,
-        help = "Direct hidraw devnode path (e.g. /dev/hidraw1)"
+        help = "Direct device path (e.g. /dev/hidraw1 or Windows HID device path)"
     )]
     device: Option<String>,
 
@@ -174,7 +174,11 @@ async fn main() -> anyhow::Result<()> {
             let devs = enumerate_devices();
             println!("{}", "=== Detected Ajazz AK820 Devices ===".cyan().bold());
             if devs.is_empty() {
-                println!("{}", "No Ajazz devices found. Check USB connection or udev rules.".yellow());
+                if cfg!(target_os = "windows") {
+                    println!("{}", "No Ajazz devices found. Check USB connection or close conflicting driver software.".yellow());
+                } else {
+                    println!("{}", "No Ajazz devices found. Check USB connection or udev rules.".yellow());
+                }
             } else {
                 for (i, d) in devs.iter().enumerate() {
                     let mode_badge = match d.connection_mode {

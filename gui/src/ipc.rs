@@ -4,12 +4,15 @@ use ajazz_rgb::color::Color;
 use ajazz_rgb::effects::{EffectMode, EffectSettings};
 use ajazz_rgb::layout::TOTAL_LEDS;
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+#[cfg(unix)]
 use tokio::net::UnixStream;
 
+#[cfg(unix)]
 pub fn default_socket_path() -> PathBuf {
     if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR") {
         let p = PathBuf::from(runtime_dir).join("ajazz-ak820.sock");
@@ -21,6 +24,20 @@ pub fn default_socket_path() -> PathBuf {
     }
     let uid = unsafe { libc::getuid() };
     PathBuf::from(format!("/tmp/ajazz-ak820-{}.sock", uid))
+}
+
+#[cfg(windows)]
+pub fn default_pipe_name() -> String {
+    let user = std::env::var("USERNAME")
+        .unwrap_or_else(|_| "user".to_string())
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect::<String>();
+    if user.is_empty() {
+        r"\\.\pipe\ajazz-ak820".to_string()
+    } else {
+        format!(r"\\.\pipe\ajazz-ak820-{user}")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,12 +107,32 @@ pub enum DaemonResponse {
 }
 
 pub async fn send_daemon_request(req: DaemonRequest) -> Result<DaemonResponse, String> {
-    let socket_path = default_socket_path();
-    let stream = UnixStream::connect(&socket_path)
-        .await
-        .map_err(|e| format!("Could not connect to {}: {}", socket_path.display(), e))?;
+    #[cfg(unix)]
+    let stream = {
+        let socket_path = default_socket_path();
+        UnixStream::connect(&socket_path)
+            .await
+            .map_err(|e| format!("Could not connect to {}: {}", socket_path.display(), e))?
+    };
 
-    let (reader, mut writer) = stream.into_split();
+    #[cfg(windows)]
+    let stream = {
+        use tokio::net::windows::named_pipe::ClientOptions;
+        let pipe_name = default_pipe_name();
+        let mut attempts = 0u8;
+        loop {
+            match ClientOptions::new().open(&pipe_name) {
+                Ok(client) => break client,
+                Err(e) if e.raw_os_error() == Some(231) && attempts < 25 => {
+                    attempts += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+                Err(e) => return Err(format!("Could not connect to {}: {}", pipe_name, e)),
+            }
+        }
+    };
+
+    let (reader, mut writer) = tokio::io::split(stream);
     let mut payload = serde_json::to_vec(&req).map_err(|e| e.to_string())?;
     payload.push(b'\n');
 

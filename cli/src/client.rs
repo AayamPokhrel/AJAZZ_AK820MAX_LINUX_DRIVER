@@ -1,9 +1,12 @@
 use ajazz_hid::{DeviceStatus, DiscoveredDevice};
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
 use std::path::PathBuf;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+#[cfg(unix)]
 use tokio::net::UnixStream;
 
+#[cfg(unix)]
 pub fn default_socket_path() -> PathBuf {
     if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR") {
         let p = PathBuf::from(runtime_dir).join("ajazz-ak820.sock");
@@ -15,6 +18,20 @@ pub fn default_socket_path() -> PathBuf {
     }
     let uid = unsafe { libc::getuid() };
     PathBuf::from(format!("/tmp/ajazz-ak820-{}.sock", uid))
+}
+
+#[cfg(windows)]
+pub fn default_pipe_name() -> String {
+    let user = std::env::var("USERNAME")
+        .unwrap_or_else(|_| "user".to_string())
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect::<String>();
+    if user.is_empty() {
+        r"\\.\pipe\ajazz-ak820".to_string()
+    } else {
+        format!(r"\\.\pipe\ajazz-ak820-{user}")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -84,9 +101,30 @@ pub enum DaemonResponse {
 }
 
 pub async fn try_daemon_request(req: DaemonRequest) -> anyhow::Result<DaemonResponse> {
-    let path = default_socket_path();
-    let stream = UnixStream::connect(&path).await?;
-    let (reader, mut writer) = stream.into_split();
+    #[cfg(unix)]
+    let stream = {
+        let path = default_socket_path();
+        UnixStream::connect(&path).await?
+    };
+
+    #[cfg(windows)]
+    let stream = {
+        use tokio::net::windows::named_pipe::ClientOptions;
+        let pipe = default_pipe_name();
+        let mut attempts = 0u8;
+        loop {
+            match ClientOptions::new().open(&pipe) {
+                Ok(client) => break client,
+                Err(e) if e.raw_os_error() == Some(231) && attempts < 25 => {
+                    attempts += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+    };
+
+    let (reader, mut writer) = tokio::io::split(stream);
 
     let mut line = serde_json::to_string(&req)?;
     line.push('\n');
