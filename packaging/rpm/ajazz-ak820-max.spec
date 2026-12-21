@@ -1,5 +1,5 @@
 Name:           ajazz-ak820-max
-Version:        2.0.0
+Version:        2.1.0
 Release:        1%{?dist}
 Summary:        Native Linux driver, GUI studio, and RGB music visualizer for Ajazz AK820 Max
 
@@ -87,6 +87,9 @@ gtk-update-icon-cache -q -t -f %{_datadir}/icons/hicolor || :
 %{_datadir}/icons/hicolor/*/apps/ajazz-ak820-max.png
 
 %changelog
+* Mon Dec 21 2026 Aayam Pokhrel <pokhrelaayam1010@gmail.com> - 2.1.0-1
+- Added fullscreen audio visualizer with keyboard RGB sync.
+
 * Thu Dec 17 2026 Aayam Pokhrel <pokhrelaayam1010@gmail.com> - 2.0.0-1
 - Added full Windows hardware-level HID transport, WASAPI system audio loopback, Windows Raw Input typing capture, Named Pipe IPC, and Windows installer/portable packaging.
 - Added universal Linux release tarball and automated Arch Linux packaging.

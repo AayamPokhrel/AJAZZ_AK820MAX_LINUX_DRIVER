@@ -11,7 +11,7 @@ UDEVDIR = $(DESTDIR)$(if $(filter /usr,$(PREFIX)),/usr/lib/udev/rules.d,/etc/ude
 UNITDIR = $(DESTDIR)$(if $(filter /usr,$(PREFIX)),/usr/lib/systemd/user,/etc/systemd/user)
 ARCHDIR = $(abspath $(CARGO_TARGET_DIR))/arch
 DISTDIR = $(abspath $(CARGO_TARGET_DIR))/dist
-VERSION ?= $(shell cargo pkgid --locked -p ajazz-cli 2>/dev/null | sed 's/.*@//' || echo "2.0.0")
+VERSION ?= $(shell cargo pkgid --locked -p ajazz-cli 2>/dev/null | sed 's/.*@//' || echo "2.1.0")
 UNIV_NAME = ajazz-ak820-max-$(VERSION)-linux-universal
 
 .PHONY: all build test check gui cli daemon install install-pkg update uninstall clean arch arch-package package-arch package-universal

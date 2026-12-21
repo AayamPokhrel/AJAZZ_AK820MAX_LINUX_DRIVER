@@ -17,7 +17,7 @@
 
 rustPlatform.buildRustPackage {
   pname = "ajazz-ak820-max";
-  version = "2.0.0";
+  version = "2.1.0";
 
   src = lib.cleanSource ../.;
 
