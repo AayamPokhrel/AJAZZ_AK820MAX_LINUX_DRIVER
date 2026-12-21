@@ -1,4 +1,4 @@
-# Ajazz AK820 Max — User Guide (v2.2.0)
+# Ajazz AK820 Max — User Guide (v3.0.0)
 
 This comprehensive guide covers using, configuring, building, and packaging the cross-platform software suite for the **Ajazz AK820 Max** mechanical keyboard on Linux and Windows.
 
@@ -46,13 +46,15 @@ ak820-gui --tab hardware
 
 ### 2.1 Toolbar and preview
 
-The toolbar shows the connection and, when available, battery level. Pick a view to open its settings beside the keyboard. On narrow windows the settings appear below the preview. Click **Keyboard preview** to collapse or expand it.
+The floating toolbar shows the connection and, when available, battery level. Pick a view to open its settings beside the keyboard. On narrow windows the settings appear below the preview. Click **Keyboard preview** to collapse or expand it.
 
 ### 2.2 Lighting
 
+Click a miniature keyboard below the preview to switch directly to Spectrum, Sine wave, Horizontal ripple or Twinkle. The samples show the default colors. Changing the effect keeps your brightness and color settings.
+
 Choose **Built-in** for firmware effects or **Typing** for effects triggered by keypresses. Typing effects on the physical keyboard require `ak820d`. Adjust brightness, speed and direction where available. Choose **Solid** to use a swatch, color picker or hex code.
 
-Changes are sent live. **Apply to Keyboard** resends the settings, for example after reconnecting. **Pause Preview** only pauses the on-screen animation.
+Changes are sent live. **Apply to Keyboard** resends the settings, for example after reconnecting. **Pause Preview** only pauses the on-screen animation. Use **Device → Reduce Motion** to stop the background animation and interface transitions while keeping the keyboard preview live.
 
 ### 2.3 Audio
 

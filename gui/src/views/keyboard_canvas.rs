@@ -358,11 +358,11 @@ pub fn render_keyboard(
     p.rect(
         rect,
         14. * scale,
-        Color32::from_gray(56),
-        Stroke::new(1.0_f32, Color32::from_gray(105)),
+        Color32::from_rgb(68, 82, 109),
+        Stroke::new(1.0_f32, Color32::from_rgb(134, 149, 182)),
     );
-    p.rect_filled(rect.shrink(2. * scale), 12. * scale, Color32::from_gray(32));
-    p.rect_filled(rect.shrink(7. * scale), 8. * scale, Color32::from_gray(10));
+    p.rect_filled(rect.shrink(2. * scale), 12. * scale, PANEL);
+    p.rect_filled(rect.shrink(7. * scale), 8. * scale, BACK);
 
     let knob = point(537., 29.);
     p.circle_filled(knob, 18. * scale, Color32::BLACK);
@@ -406,12 +406,12 @@ pub fn render_keyboard(
             frame[key.hw_idx]
         };
         let tint = |base: u8, x: f32| {
-            let c = Color::new(base, base, base).lerp(led, x);
+            let c = Color::new(base, base.saturating_add(4), base.saturating_add(14)).lerp(led, x);
             Color32::from_rgb(c.r, c.g, c.b)
         };
         let radius = 4. * scale;
         let glow = Color32::from_rgb(led.r, led.g, led.b);
-        p.rect_filled(cap.expand(1.1 * scale), radius, glow.gamma_multiply(0.34));
+        p.rect_filled(cap.expand(1.1 * scale), radius, glow.gamma_multiply(0.50));
         p.rect_filled(cap, radius, tint(39, 0.68));
         let top = cap
             .shrink2(vec2(0.8, 1.6) * scale)
@@ -419,14 +419,17 @@ pub fn render_keyboard(
         p.rect(
             top,
             radius,
-            tint(if over { 85 } else { 45 }, if custom { 0.42 } else { 0.11 }),
+            tint(if over { 85 } else { 45 }, if custom { 0.50 } else { 0.21 }),
             Stroke::new(0.7 * scale, tint(82, 0.36)),
         );
         if selected || over {
             p.rect_stroke(
                 cap.expand(0.6 * scale),
                 radius,
-                Stroke::new(if selected { 2.0_f32 } else { 1. }, TEXT),
+                Stroke::new(
+                    if selected { 2.0_f32 } else { 1. },
+                    if selected { ACCENT } else { TEXT },
+                ),
             );
         }
         if matches!(key.name, "up" | "down" | "left" | "right") {

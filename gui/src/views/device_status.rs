@@ -126,8 +126,11 @@ pub fn controls(
     }
     caption(
         ui,
-        "Limits interface transitions. Audio and lighting previews stay live.",
+        "Stops background motion and interface transitions. Audio and lighting previews stay live.",
     );
     divider(ui);
     caption(ui, concat!("AK820 Max Studio  ", env!("CARGO_PKG_VERSION")));
+    ui.collapsing("Lucide icon license", |ui| {
+        caption(ui, include_str!("../../LUCIDE-LICENSE"));
+    });
 }

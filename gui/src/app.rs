@@ -13,10 +13,10 @@ use crate::{
 use ajazz_audio::capture::AudioSource;
 use ajazz_audio::visualizer::{ColorMode, ColorPalette, VisualizerStyle};
 use ajazz_rgb::color::Color;
-use ajazz_rgb::effects::{EffectSettings, FrameRenderer};
+use ajazz_rgb::effects::{EffectMode, EffectSettings, FrameRenderer};
 use ajazz_rgb::layout::TOTAL_LEDS;
 use ajazz_rgb::storage::PersistentConfig;
-use egui::vec2;
+use egui::{vec2, RichText};
 use std::str::FromStr;
 use std::time::Instant;
 
@@ -41,12 +41,13 @@ pub struct Ak820App {
     start_instant: Instant,
     last_status_poll: Instant,
     paused_at: Option<f32>,
+    paused_typing: Option<(EffectMode, [Color; TOTAL_LEDS])>,
     reduce: bool,
     transition: Spring,
 }
 
 impl Ak820App {
-    pub fn new(_cc: &eframe::CreationContext, initial_tab: Option<AppTab>) -> Self {
+    pub fn new(initial_tab: Option<AppTab>) -> Self {
         let mut coordinator = HardwareCoordinator::new();
         coordinator.refresh();
 
@@ -104,6 +105,7 @@ impl Ak820App {
             start_instant: Instant::now(),
             last_status_poll: Instant::now(),
             paused_at: None,
+            paused_typing: None,
             reduce: false,
             transition: Spring::settled(1.),
         }
@@ -134,14 +136,15 @@ impl Ak820App {
 
     fn toolbar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("toolbar")
-            .frame(egui::Frame::none().fill(BACK).inner_margin(14.))
+            .show_separator_line(false)
+            .frame(egui::Frame::none().inner_margin(18.))
             .show(ctx, |ui| {
                 let width = ui.available_width();
                 let compact = width < 820.;
                 let mut next = self.current_tab;
                 ui.horizontal_centered(|ui| {
                     ui.set_max_height(40.);
-                    let nav_w = (width - 2. * if compact { 126. } else { 205. }).clamp(320., 454.);
+                    let nav_w = (width - 2. * if compact { 126. } else { 205. }).clamp(320., 480.);
                     let side = (width - nav_w) / 2. - 8.;
                     ui.allocate_ui_with_layout(
                         vec2(side, 40.),
@@ -193,6 +196,19 @@ impl Ak820App {
                                 }
                             }
                             caption(ui, device_status::connection(&self.coordinator));
+                            let online =
+                                self.coordinator.mode != crate::ipc::ConnectionMode::Disconnected;
+                            let (dot, _) =
+                                ui.allocate_exact_size(vec2(10., 10.), egui::Sense::hover());
+                            ui.painter().circle_filled(
+                                dot.center(),
+                                3.5,
+                                if online {
+                                    ACCENT
+                                } else {
+                                    egui::Color32::from_rgb(255, 184, 111)
+                                },
+                            );
                         },
                     );
                 });
@@ -247,7 +263,7 @@ impl Ak820App {
                 if s.mode.to_typing_mode().is_some() {
                     "Press any key to preview"
                 } else {
-                    "Lighting preview"
+                    "Built-in lighting"
                 },
             ),
             AppTab::Music => (
@@ -269,34 +285,51 @@ impl Ak820App {
             1080.
         };
         let width = ui.available_width().min(limit);
-        let space = if stacked {
-            0.
-        } else {
-            (ui.available_height()
-                - width * 240. / 568.
-                - if music {
-                    226.
-                } else if device {
-                    304.
-                } else if paint {
-                    207.
-                } else {
-                    160.
-                })
-            .max(0.)
-                * 0.45
-        };
-        ui.add_space(space);
+
+        let animated_effect = self.animated_effect();
         if !stacked {
-            ui.vertical_centered(|ui| {
-                ui.label(egui::RichText::new(heading).font(semibold(28.)));
-                ui.add_space(-6.);
+            let controls = if music {
+                252.
+            } else if device {
+                328.
+            } else if paint {
+                228.
+            } else {
+                266.
+            };
+            ui.add_space(((ui.available_height() - width * 240. / 568. - controls) * 0.46).max(0.));
+        }
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                if animated_effect {
+                    ui.set_width((ui.available_width() - 165.).max(160.));
+                }
+                ui.label(RichText::new(heading).font(semibold(if stacked { 22. } else { 30. })));
+                ui.add_space(-7.);
                 caption(ui, description);
             });
-            ui.add_space(28.);
-        } else if paint {
-            caption(ui, description);
-        }
+            if animated_effect {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .button(if self.paused_at.is_some() {
+                            "Resume Preview"
+                        } else {
+                            "Pause Preview"
+                        })
+                        .clicked()
+                    {
+                        if let Some(clock) = self.paused_at.take() {
+                            self.paused_typing = None;
+                            self.start_instant =
+                                Instant::now() - std::time::Duration::from_secs_f32(clock);
+                        } else {
+                            self.paused_at = Some(self.start_instant.elapsed().as_secs_f32());
+                        }
+                    }
+                });
+            }
+        });
+        ui.add_space(if stacked { 10. } else { 26. });
         let clock = self
             .paused_at
             .unwrap_or_else(|| self.start_instant.elapsed().as_secs_f32());
@@ -310,10 +343,23 @@ impl Ak820App {
                     1.
                 }
         };
+        if self
+            .paused_typing
+            .as_ref()
+            .is_some_and(|(mode, _)| *mode != s.mode)
+        {
+            self.paused_typing = None;
+        }
         let frame = if (music || device) && audio.is_active {
             audio.frame
         } else if music || device || paint {
             [Color::BLACK; TOTAL_LEDS]
+        } else if self.paused_at.is_some() && s.mode.to_typing_mode().is_some() {
+            // The typing simulator advances on every render, even at a fixed timestamp.
+            let (_, frozen) = self
+                .paused_typing
+                .get_or_insert_with(|| (s.mode, FrameRenderer::render(s.mode, time, None, 1.)));
+            frozen.map(|color| color.scale(s.brightness as f32 / 5.))
         } else {
             FrameRenderer::render(s.mode, time, s.custom_color, s.brightness as f32 / 5.)
         };
@@ -328,7 +374,9 @@ impl Ak820App {
             if stacked && !audio.is_active {
                 return;
             }
-            music_studio::spectrum(ui, &audio, &self.music_state);
+            surface().inner_margin(14.).show(ui, |ui| {
+                music_studio::spectrum(ui, &audio, &self.music_state);
+            });
         } else if device {
             ui.vertical_centered(|ui| {
                 ui.set_max_width(width);
@@ -336,27 +384,12 @@ impl Ak820App {
                     device_status::details(ui, &self.coordinator)
                 });
             });
-        } else if !matches!(
-            s.mode,
-            ajazz_rgb::effects::EffectMode::Static | ajazz_rgb::effects::EffectMode::Off
-        ) {
-            ui.vertical_centered(|ui| {
-                if ui
-                    .button(if self.paused_at.is_some() {
-                        "Resume Preview"
-                    } else {
-                        "Pause Preview"
-                    })
-                    .clicked()
-                {
-                    if self.paused_at.take().is_some() {
-                        self.start_instant =
-                            Instant::now() - std::time::Duration::from_secs_f32(clock);
-                    } else {
-                        self.paused_at = Some(clock);
-                    }
-                }
-            });
+        } else {
+            crate::views::effects_studio::shortcuts(
+                ui,
+                &mut self.effects_state,
+                &mut self.coordinator,
+            );
         }
     }
 }
@@ -399,6 +432,20 @@ fn battery(ui: &mut egui::Ui, level: u8) {
 
 impl eframe::App for Ak820App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.show_studio(ctx);
+    }
+}
+
+impl Ak820App {
+    fn animated_effect(&self) -> bool {
+        self.current_tab == AppTab::Effects
+            && !matches!(
+                self.effects_state.current_settings.mode,
+                EffectMode::Static | EffectMode::Off
+            )
+    }
+
+    fn show_studio(&mut self, ctx: &egui::Context) {
         if let Some(party) = &mut self.party {
             if party.show(ctx, self.audio_worker.state(), &self.coordinator) {
                 self.party = None;
@@ -410,7 +457,10 @@ impl eframe::App for Ak820App {
             self.last_status_poll = Instant::now();
             self.coordinator.refresh();
         }
-        if self.current_tab == AppTab::Effects && !ctx.wants_keyboard_input() {
+        if self.current_tab == AppTab::Effects
+            && self.paused_at.is_none()
+            && !ctx.wants_keyboard_input()
+        {
             ctx.input(|i| {
                 for key in &i.keys_down {
                     if i.key_pressed(*key) {
@@ -429,6 +479,16 @@ impl eframe::App for Ak820App {
                 }
             });
         }
+        let running = self.animated_effect() && self.paused_at.is_none();
+        let live = self.audio_worker.is_active() || running;
+        let phase = if self.reduce || !(self.animated_effect() || self.audio_worker.is_active()) {
+            0.
+        } else {
+            self.paused_at
+                .unwrap_or_else(|| self.start_instant.elapsed().as_secs_f32())
+                * 0.18
+        };
+        crate::atmosphere::paint(ctx, ctx.screen_rect(), phase);
         self.toolbar(ctx);
         if !self.reduce && self.transition.x < 0.999 {
             self.transition
@@ -440,22 +500,33 @@ impl eframe::App for Ak820App {
         let narrow = ctx.screen_rect().width() < 870.;
         if !narrow {
             egui::SidePanel::right("settings")
-                .default_width(320.)
-                .width_range(304.0..=380.)
-                .frame(egui::Frame::none().fill(PANEL))
+                .default_width(352.)
+                .width_range(332.0..=392.)
+                .show_separator_line(false)
+                .frame(egui::Frame::none().inner_margin(egui::Margin {
+                    left: 0.,
+                    right: 18.,
+                    top: 0.,
+                    bottom: 18.,
+                }))
                 .show(ctx, |ui| {
-                    egui::ScrollArea::vertical()
-                        .id_salt(self.current_tab)
-                        .auto_shrink([false, false])
+                    surface()
+                        .inner_margin(egui::Margin::symmetric(6., 14.))
                         .show(ui, |ui| {
-                            egui::Frame::none()
-                                .inner_margin(24.)
-                                .show(ui, |ui| self.inspector(ui));
+                            ui.set_min_size(ui.available_size());
+                            egui::ScrollArea::vertical()
+                                .id_salt(self.current_tab)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    egui::Frame::none()
+                                        .inner_margin(egui::Margin::symmetric(16., 4.))
+                                        .show(ui, |ui| self.inspector(ui));
+                                });
                         });
                 });
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(BACK))
+            .frame(egui::Frame::none())
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt(("stage", self.current_tab))
@@ -473,9 +544,9 @@ impl eframe::App for Ak820App {
                                 }
                             });
                         if narrow {
-                            egui::Frame::none()
-                                .fill(PANEL)
-                                .inner_margin(28.)
+                            surface()
+                                .outer_margin(14.)
+                                .inner_margin(22.)
                                 .show(ui, |ui| {
                                     ui.set_min_width(ui.available_width());
                                     self.inspector(ui);
@@ -483,8 +554,6 @@ impl eframe::App for Ak820App {
                         }
                     });
             });
-        let live = self.audio_worker.is_active()
-            || (self.current_tab == AppTab::Effects && self.paused_at.is_none());
         ctx.request_repaint_after(std::time::Duration::from_millis(if live {
             16
         } else {

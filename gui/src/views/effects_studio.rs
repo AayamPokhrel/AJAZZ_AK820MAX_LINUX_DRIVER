@@ -225,11 +225,168 @@ pub fn render_effects_studio(
     ui.add_space(8.);
     let apply = action(ui, "Apply to Keyboard", true);
     if changed || apply {
-        state.status_message = match coordinator.set_effect(&state.current_settings) {
-            Ok(()) if apply => Some(("Lighting sent to keyboard.".into(), true)),
-            Ok(()) => None,
-            Err(_) => Some(("Preview only. Connect a keyboard to apply.".into(), false)),
-        };
+        send(state, coordinator, apply);
     }
     notice(ui, &state.status_message);
+}
+
+fn send(state: &mut EffectsStudioState, coordinator: &mut HardwareCoordinator, apply: bool) {
+    state.status_message = match coordinator.set_effect(&state.current_settings) {
+        Ok(()) if apply => Some(("Lighting sent to keyboard.".into(), true)),
+        Ok(()) => None,
+        Err(_) => Some(("Preview only. Connect a keyboard to apply.".into(), false)),
+    };
+}
+
+/// A small, static sample of each built-in pattern. Use the same renderer as
+/// the main preview, independently of the user's current brightness and tint.
+pub fn shortcuts(ui: &mut Ui, state: &mut EffectsStudioState, hw: &mut HardwareCoordinator) {
+    if let Some(mode) = pattern_row(ui, state.current_settings.mode) {
+        state.current_settings.mode = mode;
+        send(state, hw, false);
+    }
+}
+
+fn pattern_row(ui: &mut Ui, current: EffectMode) -> Option<EffectMode> {
+    let mut next = None;
+    use ajazz_rgb::{effects::FrameRenderer, layout::KEYS};
+    use egui::{Color32, Rect, Sense, Stroke};
+    const PATTERNS: [EffectMode; 4] = [
+        EffectMode::Spectrum,
+        EffectMode::SineWave,
+        EffectMode::RippleLr,
+        EffectMode::Starry,
+    ];
+    static SAMPLES: std::sync::OnceLock<[[Color; ajazz_rgb::layout::TOTAL_LEDS]; 4]> =
+        std::sync::OnceLock::new();
+    let samples =
+        SAMPLES.get_or_init(|| PATTERNS.map(|mode| FrameRenderer::render(mode, 1.2, None, 1.)));
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 94.), Sense::hover());
+    let width = (row.width() - 30.) / 4.;
+    for (i, mode) in PATTERNS.into_iter().enumerate() {
+        let tile = Rect::from_min_size(
+            row.min + vec2((width + 10.) * i as f32, 0.),
+            vec2(width, row.height()),
+        );
+        let selected = current == mode;
+        let name = effect_name(mode);
+        let response = ui
+            .interact(tile, ui.make_persistent_id(("pattern", i)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, name)
+        });
+        if response.clicked() && !selected {
+            next = Some(mode);
+        }
+        let p = ui.painter();
+        let focus = response.hovered() || response.has_focus();
+        let lift = animated(ui, response.id.with("lift"), if focus { 1. } else { 0. });
+        // The hit target stays fixed while its surface rises.
+        let tile = tile.translate(vec2(0., -4. * lift));
+        p.rect(
+            tile,
+            14.,
+            if focus {
+                WELL
+            } else {
+                Color32::from_rgba_unmultiplied(14, 20, 36, 202)
+            },
+            Stroke::new(
+                if selected { 1.6_f32 } else { 1. },
+                if focus {
+                    TEXT
+                } else if selected {
+                    ACCENT
+                } else {
+                    LINE
+                },
+            ),
+        );
+        let sample = &samples[i];
+        let area = tile.shrink2(vec2(12., 13.));
+        for key in KEYS {
+            let c = sample[key.hw_idx];
+            let pos = area.min
+                + vec2(
+                    (key.rect.center_x() - 16.) / 568. * area.width(),
+                    (key.rect.center_y() - 28.) / 240. * 42.,
+                );
+            let radius = (area.width() / 45.).min(2.4);
+            let ink = Color32::from_rgb(c.r, c.g, c.b);
+            p.circle_filled(pos, radius * 1.7, ink.gamma_multiply(0.18));
+            p.circle_filled(pos, radius, ink);
+        }
+        p.text(
+            tile.center_bottom() - vec2(0., 20.),
+            egui::Align2::CENTER_CENTER,
+            if mode == EffectMode::RippleLr && width < 138. {
+                "Ripple"
+            } else {
+                name
+            },
+            semibold(13.),
+            if selected { ACCENT } else { TEXT },
+        );
+    }
+    next
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Context, Event, PointerButton, RawInput, Rect};
+
+    #[test]
+    fn miniatures_select_the_displayed_effect_at_compact_and_desktop_widths() {
+        for width in [410., 760.] {
+            let ctx = Context::default();
+            setup_fonts(&ctx);
+            let mut current = EffectMode::TypingAurora;
+            let mut render = |events| {
+                let _ = ctx.run(
+                    RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 120.))),
+                        events,
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::none())
+                            .show(ctx, |ui| {
+                                if let Some(mode) = pattern_row(ui, current) {
+                                    current = mode;
+                                }
+                            });
+                    },
+                );
+                current
+            };
+            assert_eq!(render(vec![]), EffectMode::TypingAurora);
+            for (index, mode) in [
+                EffectMode::Spectrum,
+                EffectMode::SineWave,
+                EffectMode::RippleLr,
+                EffectMode::Starry,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let pos = egui::pos2(width * (index as f32 + 0.5) / 4., 46.);
+                let click = |pressed| {
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ]
+                };
+                render(click(true));
+                assert_eq!(render(click(false)), mode);
+            }
+        }
+    }
 }

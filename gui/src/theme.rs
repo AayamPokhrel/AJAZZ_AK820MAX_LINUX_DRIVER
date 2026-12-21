@@ -1,13 +1,70 @@
 use ajazz_rgb::color::Color;
 use egui::{vec2, Color32, Context, FontId, Frame, Rect, RichText, Sense, Stroke, Ui};
 
-pub const BACK: Color32 = Color32::from_rgb(22, 22, 24);
-pub const PANEL: Color32 = Color32::from_rgb(34, 34, 36);
-pub const WELL: Color32 = Color32::from_rgb(47, 47, 50);
-pub const LINE: Color32 = Color32::from_rgb(62, 62, 65);
-pub const MUTED: Color32 = Color32::from_rgb(180, 180, 187);
-pub const TEXT: Color32 = Color32::from_rgb(247, 247, 249);
+pub const BACK: Color32 = Color32::from_rgb(10, 14, 26);
+pub const PANEL: Color32 = Color32::from_rgb(21, 28, 46);
+pub const WELL: Color32 = Color32::from_rgb(37, 46, 69);
+pub const LINE: Color32 = Color32::from_rgb(61, 74, 98);
+pub const MUTED: Color32 = Color32::from_rgb(182, 196, 218);
+pub const TEXT: Color32 = Color32::from_rgb(244, 248, 255);
 pub const ERROR: Color32 = Color32::from_rgb(255, 154, 148);
+
+pub const ACCENT: Color32 = Color32::from_rgb(128, 237, 220);
+const ACTIVE: Color32 = Color32::from_rgb(37, 81, 91);
+
+fn edge() -> Color32 {
+    Color32::from_white_alpha(36)
+}
+fn glass() -> Color32 {
+    Color32::from_rgba_unmultiplied(18, 25, 43, 211)
+}
+pub fn surface() -> Frame {
+    Frame::none()
+        .rounding(20.)
+        .fill(glass())
+        .stroke(Stroke::new(1_f32, edge()))
+}
+
+// Adapted from lucide-static 0.468.0 (sun, audio-lines, grid-2x2,
+// settings-2). See gui/LUCIDE-LICENSE.
+fn nav_icon(p: &egui::Painter, name: &str, center: egui::Pos2, color: Color32) {
+    let scale = 0.75;
+    let at = |x: f32, y: f32| center + vec2(x - 12., y - 12.) * scale;
+    let stroke = Stroke::new(1.6_f32, color);
+    match name {
+        "Lighting" => {
+            p.circle_stroke(center, 4. * scale, stroke);
+            for i in 0..8 {
+                let d = egui::Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_4) * scale;
+                p.line_segment([center + 8. * d, center + 10. * d], stroke);
+            }
+        }
+        "Audio" => {
+            for (x, y, h) in [
+                (2., 10., 3.),
+                (6., 6., 11.),
+                (10., 3., 18.),
+                (14., 8., 7.),
+                (18., 5., 13.),
+                (22., 10., 3.),
+            ] {
+                p.line_segment([at(x, y), at(x, y + h)], stroke);
+            }
+        }
+        "Paint" => {
+            p.rect_stroke(Rect::from_min_max(at(3., 3.), at(21., 21.)), 2., stroke);
+            p.line_segment([at(3., 12.), at(21., 12.)], stroke);
+            p.line_segment([at(12., 3.), at(12., 21.)], stroke);
+        }
+        "Device" => {
+            for (x, y, start, end) in [(7., 7., 11., 20.), (17., 17., 5., 14.)] {
+                p.circle_stroke(at(x, y), 3. * scale, stroke);
+                p.line_segment([at(start, y), at(end, y)], stroke);
+            }
+        }
+        _ => {}
+    }
+}
 
 pub fn setup_fonts(ctx: &Context) {
     let mut fonts = egui::FontDefinitions::default();
@@ -37,14 +94,14 @@ pub fn setup_fonts(ctx: &Context) {
     v.window_fill = PANEL;
     v.extreme_bg_color = BACK;
     v.window_stroke = Stroke::new(1.0_f32, LINE);
-    v.selection.bg_fill = Color32::from_gray(84);
+    v.selection.bg_fill = ACTIVE;
     v.selection.stroke = Stroke::new(1.5_f32, TEXT);
     for (widget, fill) in [
         (&mut v.widgets.noninteractive, PANEL),
         (&mut v.widgets.inactive, WELL),
-        (&mut v.widgets.hovered, Color32::from_gray(68)),
-        (&mut v.widgets.active, Color32::from_gray(89)),
-        (&mut v.widgets.open, Color32::from_gray(68)),
+        (&mut v.widgets.hovered, LINE),
+        (&mut v.widgets.active, ACTIVE),
+        (&mut v.widgets.open, LINE),
     ] {
         widget.bg_fill = fill;
         widget.weak_bg_fill = fill;
@@ -92,7 +149,7 @@ impl Spring {
 pub fn reduce_motion(ctx: &Context, reduce: bool) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::new("reduce_motion"), reduce));
 }
-fn animated(ui: &Ui, id: egui::Id, target: f32) -> f32 {
+pub(crate) fn animated(ui: &Ui, id: egui::Id, target: f32) -> f32 {
     let ctx = ui.ctx();
     let dt = ctx.input(|i| i.stable_dt.min(0.1));
     let mut spring = ctx.data(|d| d.get_temp::<Spring>(id)).unwrap_or(Spring {
@@ -141,7 +198,7 @@ pub fn action(ui: &mut Ui, label: &str, primary: bool) -> bool {
         }))
         .rounding(12.);
     if primary {
-        button = button.fill(TEXT);
+        button = button.fill(ACCENT);
     }
     ui.add_sized([ui.available_width(), 38.], button).clicked()
 }
@@ -150,7 +207,7 @@ pub fn notice(ui: &mut Ui, msg: &Option<(String, bool)>) {
         ui.label(
             RichText::new(s)
                 .size(13.)
-                .color(if *ok { MUTED } else { ERROR }),
+                .color(if *ok { ACCENT } else { ERROR }),
         );
     }
 }
@@ -170,7 +227,12 @@ pub fn segment<T: Copy + PartialEq>(
     let old = *value;
     let p = ui.painter();
     let r = if tab { h / 2. } else { 10. };
-    p.rect_filled(rect, r, if tab { PANEL } else { BACK });
+    p.rect(
+        rect,
+        r,
+        if tab { glass() } else { BACK },
+        Stroke::new(1_f32, edge()),
+    );
     let highlight = p.add(egui::Shape::Noop);
     for (i, &(v, name)) in options.iter().enumerate() {
         let area = cell(i as f32);
@@ -199,8 +261,17 @@ pub fn segment<T: Copy + PartialEq>(
         } else {
             MUTED
         };
+        let icons = tab && w >= 96.;
+        if icons {
+            nav_icon(
+                p,
+                name,
+                area.center() - vec2(if name == "Lighting" { 32. } else { 26. }, 0.),
+                if v == *value { ACCENT } else { color },
+            );
+        }
         p.text(
-            area.center(),
+            area.center() + vec2(if icons { 12. } else { 0. }, 0.),
             egui::Align2::CENTER_CENTER,
             name,
             if v == *value {
@@ -213,10 +284,7 @@ pub fn segment<T: Copy + PartialEq>(
     }
     if let Some(index) = options.iter().position(|(v, _)| v == value) {
         let x = animated(ui, id, index as f32);
-        p.set(
-            highlight,
-            egui::Shape::rect_filled(cell(x), r - 2., Color32::from_gray(75)),
-        );
+        p.set(highlight, egui::Shape::rect_filled(cell(x), r - 2., ACTIVE));
     }
     old != *value
 }
@@ -239,7 +307,7 @@ pub fn toggle(ui: &mut Ui, label: &str, on: &mut bool) -> bool {
         TEXT,
     );
     let track = Rect::from_center_size(rect.right_center() - vec2(19., 0.), vec2(38., 22.));
-    p.rect_filled(track, 11., Color32::from_gray((78. + 156. * t) as u8));
+    p.rect_filled(track, 11., if *on { ACCENT } else { LINE });
     p.circle_filled(
         track.left_center() + vec2(11. + 16. * t, 0.),
         8.5,
@@ -323,10 +391,10 @@ pub fn slider<T: egui::emath::Numeric>(
     );
     let t = ((value.to_f64() - low) / (high - low)).clamp(0., 1.) as f32;
     let center = track.lerp_inside(vec2(t, 0.5));
-    p.rect_filled(track, 3., Color32::from_gray(79));
+    p.rect_filled(track, 3., LINE);
     let mut fill = track;
     fill.max.x = center.x;
-    p.rect_filled(fill, 3., MUTED);
+    p.rect_filled(fill, 3., ACCENT);
     if step == 1. {
         for i in 1..(high - low) as usize {
             p.circle_filled(

@@ -1,5 +1,5 @@
 Name:           ajazz-ak820-max
-Version:        2.2.0
+Version:        3.0.0
 Release:        1%{?dist}
 Summary:        Native Linux driver, GUI studio, and RGB music visualizer for Ajazz AK820 Max
 

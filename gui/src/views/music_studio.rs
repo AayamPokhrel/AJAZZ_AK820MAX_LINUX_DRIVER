@@ -75,6 +75,14 @@ pub fn spectrum(ui: &mut Ui, a: &crate::audio_worker::AudioVisualizerState, s: &
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 88.), egui::Sense::hover());
     let p = ui.painter();
     let w = rect.width() / AUDIO_BANDS as f32;
+    for level in [0.25, 0.5, 0.75, 1.] {
+        let y = rect.bottom() - 24. - 62. * level;
+        p.hline(
+            rect.x_range(),
+            y,
+            egui::Stroke::new(1_f32, Color32::from_white_alpha(16)),
+        );
+    }
     for (i, name) in BAND_LABELS.iter().enumerate() {
         let x = rect.left() + w * (i as f32 + 0.5);
         let base = rect.bottom() - 24.;
@@ -90,11 +98,11 @@ pub fn spectrum(ui: &mut Ui, a: &crate::audio_worker::AudioVisualizerState, s: &
             LINE
         };
         let width = (w * 0.68).min(34.);
-        p.rect_filled(
-            Rect::from_center_size(pos2(x, base - h / 2.), vec2(width, h)),
-            3.,
-            fill,
-        );
+        let bar = Rect::from_center_size(pos2(x, base - h / 2.), vec2(width, h));
+        if a.is_active {
+            p.rect_filled(bar.expand(3.), 6., fill.gamma_multiply(0.16 * a.levels[i]));
+        }
+        p.rect_filled(bar, 3., fill);
         if s.peak_hold && a.peaks[i] > 0. {
             p.rect_filled(
                 Rect::from_center_size(pos2(x, base - a.peaks[i] * 62.), vec2(width, 2.)),

@@ -1,6 +1,10 @@
-#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+#![cfg_attr(
+    all(not(debug_assertions), target_os = "windows"),
+    windows_subsystem = "windows"
+)]
 
 mod app;
+mod atmosphere;
 mod audio_worker;
 mod ipc;
 mod theme;
@@ -44,7 +48,9 @@ fn load_window_icon() -> Option<egui::IconData> {
 
 fn main() -> eframe::Result<()> {
     tracing_subscriber::registry()
-        .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
         .with(tracing_subscriber::fmt::layer())
         .init();
 
@@ -59,8 +65,8 @@ fn main() -> eframe::Result<()> {
     };
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("Ajazz AK820 Max RGB Studio")
-        .with_inner_size([1120.0, 740.0])
+        .with_title("Ajazz AK820 Max Studio")
+        .with_inner_size([1180.0, 780.0])
         .with_min_inner_size([640.0, 480.0])
         .with_app_id("ak820-gui");
 
@@ -78,7 +84,7 @@ fn main() -> eframe::Result<()> {
         native_options,
         Box::new(move |cc| {
             theme::setup_fonts(&cc.egui_ctx);
-            Ok(Box::new(Ak820App::new(cc, initial_tab)))
+            Ok(Box::new(Ak820App::new(initial_tab)))
         }),
     )
 }
