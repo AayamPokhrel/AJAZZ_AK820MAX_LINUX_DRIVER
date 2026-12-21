@@ -60,7 +60,7 @@ fn main() -> eframe::Result<()> {
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Ajazz AK820 Max RGB Studio")
-        .with_inner_size([880.0, 720.0])
+        .with_inner_size([1120.0, 740.0])
         .with_min_inner_size([640.0, 480.0])
         .with_app_id("ak820-gui");
 

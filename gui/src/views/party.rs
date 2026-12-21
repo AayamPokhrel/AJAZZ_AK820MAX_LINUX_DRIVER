@@ -121,7 +121,8 @@ impl PartyView {
                 .show(ctx, |ui| {
                     close |= ui
                         .add(
-                            egui::Button::new("Exit fullscreen   Esc")
+                            egui::Button::new("Exit Fullscreen   Esc")
+                                .rounding(18.)
                                 .fill(Color32::from_black_alpha(190))
                                 .min_size(vec2(156.0, 36.0)),
                         )

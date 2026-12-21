@@ -44,39 +44,39 @@ ak820-gui --tab canvas
 ak820-gui --tab hardware
 ```
 
-### 2.1 Top Status Header
-- **Live Battery Indicator**: Shows battery percentage, discharging/charging power status, and color-coded gauge (Green ≥ 50%, Amber 20–50%, Red < 20%).
-- **Connection Mode**: Displays whether the GUI is communicating via `ak820d IPC` or `Direct HID`.
-- **Physical Link**: Detects whether the keyboard is connected via **2.4GHz Wireless** (USB Dongle) or **USB-C Wired**.
-- **⟳ Re-scan**: Forces an immediate re-probe of device nodes and re-connects to the daemon.
+### 2.1 Toolbar and preview
 
-### 2.2 ✨ Lighting Effects Studio
-- **20 Built-in Animations**: One-click switching between `Static`, `Breathing`, `Sine Wave`, `Spectrum`, `Ripple L-R`, `Ripple U-D`, `Starry`, `Ejection`, `Kaleidoscope`, `Cross`, `Reactive`, `Scroll`, `Top-Bottom`, `Rain`, `Windmill`, `Galloping`, `Music`, `Screen`, `Custom`, and `Lights Off`.
-- **Brightness & Speed**: Discrete 1 to 5 level sliders with real-time hardware synchronization.
-- **Direction**: Left / Right animation direction toggle.
-- **Color Selector**: Toggle between Rainbow gradient animation and custom solid color with 16 curated neon swatches and Hex color code input.
+The toolbar shows the connection and, when available, battery level. Pick a view to open its settings beside the keyboard. On narrow windows the settings appear below the preview. Click **Keyboard preview** to collapse or expand it.
 
-### 2.3 🎵 Audio-Reactive Visualizer Studio
-- **16-band spectrum analyzer** shows the selected desktop audio or microphone input across 10 keyboard zones.
-- **Party fullscreen** uses the same audio source and keyboard colors. Click **Start Visualizer**, then press **F11** or click **Party fullscreen** above the keyboard preview. Bass expands the ring and each frequency band moves a group of bars. Press **Esc**, press **F11** again, or double-click to return while the keyboard keeps playing. Update and restart `ak820d` with the GUI to keep randomized colors in sync.
-- **Visualizer Styles**:
-  - `Equalizer Spectrum`: Columns rise from bottom to top across the 10 keyboard frequency bands.
-  - `Bass Pulse`: Pulsates keyboard backlight intensity to the rhythmic low-end kick.
-  - `Ripple Wave`: Expanding acoustic waves radiating outward from the keyboard center.
-  - `Soft Dance`: Harmonized melodic gradient flowing across key rows.
-  - `Passion Rock`: High-intensity transient flash bursts on sharp snare and percussion hits.
-- **Sensitivity & FPS Controls**: Adjustable gain multiplier (0.2x to 4.0x) and target refresh rate (30, 60, 90 Hz).
+### 2.2 Lighting
 
-### 2.4 🎹 75% Visual Canvas & Custom Paint
-- Proportional 82-key AK820 Max physical layout canvas.
-- **Quick Selection Presets**: `WASD`, `Arrows`, `Fn Row`, `Numbers`, `Alphas`, `Modifiers`, `All Keys`, `Clear`.
-- **Marquee Drag Selection**: Click and drag across the canvas to select custom groups of keys.
-- **Paint Palette**: Click any swatch to apply that color to all selected keys.
-- **Save to Hardware**: Uploads the custom painted matrix directly to the keyboard's non-volatile onboard profile.
+Choose **Built-in** for firmware effects or **Typing** for effects triggered by keypresses. Typing effects on the physical keyboard require `ak820d`. Adjust brightness, speed and direction where available. Choose **Solid** to use a swatch, color picker or hex code.
 
-### 2.5 ⚙️ Device & Power Configuration
-- Displays USB Vendor ID, Product ID, devnode path (`/dev/hidraw*`), and hardware protocol revision.
-- **Wireless Auto-Sleep Timer**: Configure the controller sleep timeout to `5 min`, `15 min`, `30 min`, or `Never (Always On)`.
+Changes are sent live. **Apply to Keyboard** resends the settings, for example after reconnecting. **Pause Preview** only pauses the on-screen animation.
+
+### 2.3 Audio
+
+Select desktop audio or microphone input, choose a style and color, then click **Start Visualizer**. The spectrum displays 16 bands. Adjust sensitivity or expand **Advanced** for the noise gate, decay speed, peak hold and frame rate.
+
+Click **Party Fullscreen** or press **F11** for the bass-reactive ring. Press **Esc**, press **F11** again or double-click to return while keeping the visualizer running. Update and restart `ak820d` with the GUI to keep randomized colors in sync.
+
+Switching to Lighting or a live Paint preview gives that view control of the keyboard and stops audio visualization.
+
+### 2.4 Paint
+
+Click keys to toggle selection, drag across a group or use the shortcuts below the keyboard. **Deselect** clears the selection.
+
+- **Solid** applies a swatch or custom color to selected keys. With no selection, all keys are painted.
+- **Gradient** blends two or three colors. Choose a direction and enable **Selected keys only** to limit the fill to your selection.
+- **Themes** recolors the whole keyboard.
+
+Turn off **Live preview on keyboard** to try edits on screen. Use **Save to Keyboard** to upload the layout.
+
+### 2.5 Device
+
+Choose automatic detection, USB, wireless or Bluetooth. Click **Refresh** to rescan. Open **Device path** for the device node and bus. The wireless sleep timer supports 5, 15 or 30 minutes, or Never.
+
+**Reduce Motion** disables the toolbar and switch animations for this session. Lighting effects and audio visualization continue.
 
 ---
 

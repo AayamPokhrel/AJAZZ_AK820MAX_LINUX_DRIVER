@@ -296,7 +296,7 @@ impl FrameRenderer {
                 for key in KEYS {
                     if key.hw_idx < TOTAL_LEDS {
                         let hue = t * 0.2 + (key.col as f32) * 0.05;
-                        frame[key.hw_idx] = Color::from_hsv(hue, 1.0, bri);
+                        frame[key.hw_idx] = color.map_or_else(|| Color::from_hsv(hue, 1.0, bri), |c| c.scale(bri));
                     }
                 }
             }
@@ -343,7 +343,7 @@ impl FrameRenderer {
                 for key in KEYS {
                     if key.hw_idx < TOTAL_LEDS {
                         let u = key.rect.center_x() / 600.0;
-                        frame[key.hw_idx] = Color::from_hsv(t * 0.2 + u, 1.0, bri);
+                        frame[key.hw_idx] = color.map_or_else(|| Color::from_hsv(t * 0.2 + u, 1.0, bri), |c| c.scale(bri));
                     }
                 }
             }

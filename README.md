@@ -245,12 +245,12 @@ ak820ctl sleep --minutes 15
 
 ### Graphical Interface (`ak820-gui`)
 
-Launch `ak820-gui` from your application menu or terminal. The interface is organized into four main tabs:
+Open `ak820-gui` and choose a view in the toolbar. In narrow windows, settings move below the keyboard. Collapse **Keyboard preview** to make room.
 
-1. **Lighting Effects Studio**: Select from all 20 hardware lighting animations, adjust brightness and playback speed sliders, toggle direction, and pick custom colors via HSV palette or hex code.
-2. **Audio Visualizer** uses a 16-band spectrum and the selected desktop audio or microphone input. Choose a lighting style and palette, then click **Start Visualizer**. Press **F11** or click **Party fullscreen** above the keyboard preview to fill the screen with the keyboard colors and a bass-reactive ring. Press **Esc**, press **F11** again, or double-click to return without stopping the music lights. If you use `ak820d`, update and restart it alongside the GUI for exact color matching with randomized effects. Older daemons use the GUI preview colors.
-3. **75% Visual Canvas**: An interactive 82-key graphical representation of the keyboard layout. Supports clicking individual keys, dragging marquee selection boxes, applying quick presets (`WASD`, `Arrows`, `Function Row`, `Modifiers`), and saving custom per-key layouts to hardware memory.
-4. **Device & Power Settings**: Real-time display of battery percentage, charging state, active transport protocol, devnode assignment, and wireless sleep configuration.
+1. **Lighting** lets you preview built-in and typing effects, adjust brightness and speed, and choose a solid color or rainbow. **Pause Preview** freezes the on-screen animation.
+2. **Audio** uses a 16-band spectrum and your desktop audio or microphone. Click **Start Visualizer**, then **Party Fullscreen** or **F11**. Press **Esc**, press **F11** again, or double-click to return without stopping the lights. Update and restart `ak820d` with the GUI to keep randomized colors in sync.
+3. **Paint** lets you select keys, apply solid colors, gradients or themes, and save the result to your keyboard.
+4. **Device** shows connection, battery and driver details. Set the wireless sleep timer, refresh the connection or reduce interface motion here.
 
 ### Background Daemon (`ak820d`)
 
