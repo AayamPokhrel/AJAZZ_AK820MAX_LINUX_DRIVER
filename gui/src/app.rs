@@ -7,6 +7,7 @@ use crate::views::keyboard_canvas::{
     render_keyboard_canvas, GradientDirection, KeyboardCanvasState, PresetTheme,
 };
 use crate::views::music_studio::{render_music_studio, MusicStudioState};
+use crate::views::party::PartyView;
 use ajazz_audio::capture::AudioSource;
 use ajazz_audio::visualizer::{ColorMode, ColorPalette, VisualizerStyle};
 use ajazz_rgb::color::Color;
@@ -32,6 +33,7 @@ pub struct Ak820App {
     pub canvas_state: KeyboardCanvasState,
     pub effects_state: EffectsStudioState,
     pub music_state: MusicStudioState,
+    party: Option<PartyView>,
     pub sleep_minutes: u8,
     pub status_message: Option<(String, bool)>,
     start_instant: Instant,
@@ -91,6 +93,7 @@ impl Ak820App {
             canvas_state,
             effects_state,
             music_state,
+            party: None,
             sleep_minutes: sleep_mins,
             status_message: None,
             start_instant: Instant::now(),
@@ -103,6 +106,13 @@ impl eframe::App for Ak820App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Apply centralized Material Design 3 theme
         apply_theme(ctx);
+
+        if let Some(party) = &mut self.party {
+            if party.show(ctx, self.audio_worker.state(), &self.coordinator) {
+                self.party = None;
+            }
+            return;
+        }
 
         let t = self.start_instant.elapsed().as_secs_f32();
 
@@ -267,6 +277,17 @@ impl eframe::App for Ak820App {
                                                     .color(ThemeColors::ON_SURFACE),
                                             );
                                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                let button = egui::Button::new(
+                                                    egui::RichText::new(format!("{}  Party fullscreen   F11", icons::SPARKLES))
+                                                        .strong().color(ThemeColors::ON_PRIMARY_CONTAINER),
+                                                ).fill(ThemeColors::PRIMARY_CONTAINER);
+                                                let launch = ui.add_enabled(audio_state.is_active, button)
+                                                    .on_disabled_hover_text("Start Visualizer below to enable party mode")
+                                                    .on_hover_text("Show the RGB audio ball. Escape returns to the studio.")
+                                                    .clicked();
+                                                if audio_state.is_active && (launch || ctx.input(|i| i.key_pressed(egui::Key::F11))) {
+                                                    self.party = Some(PartyView::enter(ctx));
+                                                }
                                                 ui.label(
                                                     egui::RichText::new(format!("Style: {}", self.music_state.style.name()))
                                                         .small()
@@ -275,8 +296,8 @@ impl eframe::App for Ak820App {
                                             });
                                         });
                                         ui.add_space(6.0);
-                                        let live_music_frame = if self.audio_worker.is_active() {
-                                            self.audio_worker.state().frame
+                                        let live_music_frame = if audio_state.is_active {
+                                            audio_state.frame
                                         } else {
                                             preview_frame
                                         };

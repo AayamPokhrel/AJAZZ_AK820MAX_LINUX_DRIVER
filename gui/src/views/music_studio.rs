@@ -105,7 +105,9 @@ pub fn render_music_studio(
             );
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if let Some((msg, ok)) = &state.status_message {
+                if let Some(error) = &audio_state.error {
+                    ui.colored_label(ThemeColors::STATUS_ERROR, error);
+                } else if let Some((msg, ok)) = &state.status_message {
                     let col = if *ok {
                         ThemeColors::STATUS_SUCCESS
                     } else {
@@ -299,6 +301,8 @@ pub fn render_music_studio(
                         let _ = coordinator.stop_music();
                         state.status_message = Some(("Music visualizer stopped.".to_string(), true));
                     } else {
+                        // Pick up any connection completed since the last status poll.
+                        coordinator.sync();
                         let cfg = state.to_config();
                         audio_worker.start(
                             cfg,

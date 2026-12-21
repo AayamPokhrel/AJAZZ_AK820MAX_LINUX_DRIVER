@@ -57,7 +57,8 @@ ak820-gui --tab hardware
 - **Color Selector**: Toggle between Rainbow gradient animation and custom solid color with 16 curated neon swatches and Hex color code input.
 
 ### 2.3 🎵 Audio-Reactive Visualizer Studio
-- **10-Band Real-Time Frequency Spectrum Analyzer**: Renders audio capture from PipeWire / PulseAudio / ALSA spanning 40 Hz to 16 kHz with floating peak decay indicators and logarithmic decibel scaling.
+- **16-band spectrum analyzer** shows the selected desktop audio or microphone input across 10 keyboard zones.
+- **Party fullscreen** uses the same audio source and keyboard colors. Click **Start Visualizer**, then press **F11** or click **Party fullscreen** above the keyboard preview. Bass expands the ring and each frequency band moves a group of bars. Press **Esc**, press **F11** again, or double-click to return while the keyboard keeps playing. Update and restart `ak820d` with the GUI to keep randomized colors in sync.
 - **Visualizer Styles**:
   - `Equalizer Spectrum`: Columns rise from bottom to top across the 10 keyboard frequency bands.
   - `Bass Pulse`: Pulsates keyboard backlight intensity to the rhythmic low-end kick.

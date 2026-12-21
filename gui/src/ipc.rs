@@ -73,6 +73,7 @@ pub enum DaemonRequest {
         fps: Option<u32>,
         morph_speed: Option<f32>,
     },
+    GetMusicFrame,
     StopMusic,
     ShuffleMusicZones,
     RerollMusicMosaic,
@@ -98,6 +99,12 @@ pub enum DaemonRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", content = "data")]
 pub enum DaemonResponse {
+    MusicFrame {
+        colors: Vec<Color>,
+        levels: [f32; ajazz_audio::AUDIO_BANDS],
+        bass: f32,
+        beat: bool,
+    },
     Ok { message: String },
     Pong,
     Status(DeviceStatus),
@@ -173,6 +180,7 @@ enum CoordinatorCmd {
     Refresh { preferred: Option<HardwareConnection> },
     SetHardwareMode(Option<HardwareConnection>),
     DaemonReq(DaemonRequest),
+    MusicFrame(std::sync::mpsc::Sender<DaemonResponse>),
     DirectSetLighting(EffectSettings),
     DirectSetCustomMatrix([Color; TOTAL_LEDS], u8),
     DirectSetSleep(u8),
@@ -321,6 +329,17 @@ impl HardwareCoordinator {
                         CoordinatorCmd::DaemonReq(req) => {
                             let _ = rt.block_on(send_daemon_request(req));
                         }
+                        CoordinatorCmd::MusicFrame(tx) => {
+                            let result = rt.block_on(async {
+                                tokio::time::timeout(
+                                    std::time::Duration::from_millis(250),
+                                    send_daemon_request(DaemonRequest::GetMusicFrame),
+                                ).await
+                            });
+                            if let Ok(Ok(frame)) = result {
+                                let _ = tx.send(frame);
+                            }
+                        }
                         CoordinatorCmd::DirectSetLighting(settings) => {
                             let dev_opt = shared_bg.read().direct_device.clone();
                             if let Some(dev) = dev_opt {
@@ -381,6 +400,12 @@ impl HardwareCoordinator {
 
     pub fn direct_device(&self) -> Option<Arc<AjazzDevice>> {
         self.direct_device.as_ref().map(Arc::clone)
+    }
+
+    pub fn request_music_frame(&self) -> std::sync::mpsc::Receiver<DaemonResponse> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = self.cmd_tx.send(CoordinatorCmd::MusicFrame(tx));
+        rx
     }
 
     /// Set preferred hardware connection (Wired, 2.4G, Bluetooth, or None for Auto)

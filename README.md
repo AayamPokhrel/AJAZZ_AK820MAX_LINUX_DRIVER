@@ -248,7 +248,7 @@ ak820ctl sleep --minutes 15
 Launch `ak820-gui` from your application menu or terminal. The interface is organized into four main tabs:
 
 1. **Lighting Effects Studio**: Select from all 20 hardware lighting animations, adjust brightness and playback speed sliders, toggle direction, and pick custom colors via HSV palette or hex code.
-2. **Audio-Reactive Visualizer**: Configure real-time music synchronization with 10-band spectrum visualization, sensitivity controls, FPS targets, and reactive styles (`spectrum`, `pulse`, `wave`, `soft-dance`, `passion`).
+2. **Audio Visualizer** uses a 16-band spectrum and the selected desktop audio or microphone input. Choose a lighting style and palette, then click **Start Visualizer**. Press **F11** or click **Party fullscreen** above the keyboard preview to fill the screen with the keyboard colors and a bass-reactive ring. Press **Esc**, press **F11** again, or double-click to return without stopping the music lights. If you use `ak820d`, update and restart it alongside the GUI for exact color matching with randomized effects. Older daemons use the GUI preview colors.
 3. **75% Visual Canvas**: An interactive 82-key graphical representation of the keyboard layout. Supports clicking individual keys, dragging marquee selection boxes, applying quick presets (`WASD`, `Arrows`, `Function Row`, `Modifiers`), and saving custom per-key layouts to hardware memory.
 4. **Device & Power Settings**: Real-time display of battery percentage, charging state, active transport protocol, devnode assignment, and wireless sleep configuration.
 

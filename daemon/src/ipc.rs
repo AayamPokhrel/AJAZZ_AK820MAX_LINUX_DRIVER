@@ -64,6 +64,7 @@ pub enum DaemonRequest {
         fps: Option<u32>,
         morph_speed: Option<f32>,
     },
+    GetMusicFrame,
     StopMusic,
     ShuffleMusicZones,
     RerollMusicMosaic,
@@ -89,6 +90,12 @@ pub enum DaemonRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", content = "data")]
 pub enum DaemonResponse {
+    MusicFrame {
+        colors: Vec<ajazz_rgb::color::Color>,
+        levels: [f32; ajazz_audio::AUDIO_BANDS],
+        bass: f32,
+        beat: bool,
+    },
     Ok { message: String },
     Pong,
     Status(DeviceStatus),

@@ -273,7 +273,15 @@ mod win_input {
     }
 }
 
+struct MusicFrame {
+    colors: [Color; TOTAL_LEDS],
+    levels: [f32; ajazz_audio::AUDIO_BANDS],
+    bass: f32,
+    beat: bool,
+}
+
 struct DaemonState {
+    music_frame: Arc<parking_lot::RwLock<Option<MusicFrame>>>,
     device: Option<Arc<AjazzDevice>>,
     preferred_mode: Option<HardwareConnection>,
     devnode_override: Option<String>,
@@ -318,6 +326,7 @@ impl DaemonState {
             preferred_mode,
             devnode_override: None,
             music_active: Arc::new(AtomicBool::new(false)),
+            music_frame: Arc::new(parking_lot::RwLock::new(None)),
             music_handle: None,
             music_hid_handle: None,
             music_config: Arc::new(parking_lot::RwLock::new(VisualizerConfig::default())),
@@ -839,6 +848,20 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
     match req {
         DaemonRequest::Ping => DaemonResponse::Pong,
 
+        DaemonRequest::GetMusicFrame => {
+            if st.music_active.load(Ordering::SeqCst) {
+                if let Some(frame) = st.music_frame.read().as_ref() {
+                    return DaemonResponse::MusicFrame {
+                        colors: frame.colors.to_vec(),
+                        levels: frame.levels,
+                        bass: frame.bass,
+                        beat: frame.beat,
+                    };
+                }
+            }
+            DaemonResponse::Error { message: "No active music frame".into() }
+        }
+
         DaemonRequest::GetStatus => {
             if st.music_active.load(Ordering::SeqCst)
                 || st.custom_active.load(Ordering::SeqCst)
@@ -1117,6 +1140,8 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
                 warn!("Device live mode initialization warning: {}", e);
             }
 
+            *st.music_frame.write() = None;
+            let music_frame = Arc::clone(&st.music_frame);
             st.music_active.store(true, Ordering::SeqCst);
             let active_flag = Arc::clone(&st.music_active);
             let active_flag_hid = Arc::clone(&st.music_active);
@@ -1204,6 +1229,12 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
                     }
 
                     let frame = renderer.render(&analyzer, dt);
+                    *music_frame.write() = Some(MusicFrame {
+                        colors: frame,
+                        levels: analyzer.levels(),
+                        bass: analyzer.bass,
+                        beat: analyzer.beat_detected,
+                    });
 
                     // Overwrite single-slot buffer for HID writer thread
                     {
@@ -1377,4 +1408,32 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
             std::process::exit(0);
         }
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn music_preview_exposes_only_the_active_stream() {
+    let st = DaemonState::new(None);
+    *st.music_frame.write() = Some(MusicFrame {
+        colors: [Color::MAGENTA; TOTAL_LEDS],
+        levels: [0.25; ajazz_audio::AUDIO_BANDS],
+        bass: 0.75,
+        beat: true,
+    });
+    let active = Arc::clone(&st.music_active);
+    let state = Arc::new(Mutex::new(st));
+    active.store(true, Ordering::SeqCst);
+    let response = process_request(DaemonRequest::GetMusicFrame, &state).await;
+    let json = serde_json::to_value(response).unwrap();
+    assert_eq!(json["status"], "MusicFrame");
+    assert_eq!(json["data"]["colors"], serde_json::json!(vec![Color::MAGENTA; TOTAL_LEDS]));
+    assert_eq!(json["data"]["levels"][0], 0.25);
+    assert_eq!(json["data"]["bass"], 0.75);
+    assert_eq!(json["data"]["beat"], true);
+
+    active.store(false, Ordering::SeqCst);
+    assert!(matches!(
+        process_request(DaemonRequest::GetMusicFrame, &state).await,
+        DaemonResponse::Error { .. }
+    ));
 }
