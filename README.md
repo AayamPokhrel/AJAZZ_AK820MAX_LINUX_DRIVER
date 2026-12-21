@@ -88,12 +88,12 @@ sudo dnf install pkgconf-pkg-config systemd-devel alsa-lib-devel pulseaudio-libs
 
 ## Installation & Setup
 
-### Pre-built Releases (`v2.1.0`)
+### Pre-built Releases (`v2.2.0`)
 
 Download from [GitHub Releases](https://github.com/AayamPokhrel/AJAZZ_AK820MAX_LINUX_DRIVER/releases/latest):
-- **Windows (x64)**: Run `AjazzAK820Max-2.1.0-x64-setup.exe` (installer with optional startup daemon & PATH integration) or extract `AjazzAK820Max-2.1.0-x64-portable.zip`. No extra drivers required.
-- **Arch Linux (`x86_64`)**: Install `ajazz-ak820-max-2.1.0-1-x86_64.pkg.tar.zst` with `sudo pacman -U ./ajazz-ak820-max-2.1.0-1-x86_64.pkg.tar.zst`.
-- **Linux Universal (`x86_64`)**: Extract `ajazz-ak820-max-2.1.0-linux-universal.tar.gz` and run `sudo ./scripts/install.sh install`.
+- **Windows (x64)**: Run `AjazzAK820Max-2.2.0-x64-setup.exe` (installer with optional startup daemon & PATH integration) or extract `AjazzAK820Max-2.2.0-x64-portable.zip`. No extra drivers required.
+- **Arch Linux (`x86_64`)**: Install `ajazz-ak820-max-2.2.0-1-x86_64.pkg.tar.zst` with `sudo pacman -U ./ajazz-ak820-max-2.2.0-1-x86_64.pkg.tar.zst`.
+- **Linux Universal (`x86_64`)**: Extract `ajazz-ak820-max-2.2.0-linux-universal.tar.gz` and run `sudo ./scripts/install.sh install`.
 
 ### NixOS (Flake Module)
 
