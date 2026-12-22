@@ -59,6 +59,12 @@ impl Ak820App {
 
         let mut effects_state = EffectsStudioState::default();
         effects_state.current_settings = EffectSettings::from(saved_cfg.lighting.clone());
+        if current_tab == AppTab::Effects
+            && saved_cfg.active_category == "effect"
+            && saved_cfg.lighting.mode.to_typing_mode().is_some()
+        {
+            effects_state.apply(&coordinator, false);
+        }
         effects_state.is_custom_color = saved_cfg.lighting.custom_color.is_some();
         if let Some(c) = saved_cfg.lighting.custom_color {
             effects_state.hex_input = c.to_hex();
@@ -123,9 +129,7 @@ impl Ak820App {
                 self.coordinator
                     .update_custom_live(&self.canvas_state.custom_colors, 5);
             } else {
-                let _ = self
-                    .coordinator
-                    .set_effect(&self.effects_state.current_settings);
+                self.effects_state.apply(&self.coordinator, false);
             }
         }
         self.current_tab = next;

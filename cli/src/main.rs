@@ -238,8 +238,11 @@ async fn main() -> anyhow::Result<()> {
             direction,
             color,
         } => {
-            // Try via daemon first if no explicit devnode was requested
-            if dev_override.is_none() {
+            let effect_mode = EffectMode::from_name(&mode)
+                .ok_or_else(|| anyhow::anyhow!("Unknown effect mode '{}'", mode))?;
+            let typing = effect_mode.to_typing_mode().is_some();
+            // Typing needs a live stream even when a specific device was selected.
+            if dev_override.is_none() || typing {
                 if let Ok(resp) = try_daemon_request(DaemonRequest::SetEffect {
                     mode: mode.clone(),
                     brightness,
@@ -255,6 +258,9 @@ async fn main() -> anyhow::Result<()> {
                             return Ok(());
                         }
                         DaemonResponse::Error { message } => {
+                            if typing {
+                                anyhow::bail!("{}", message);
+                            }
                             eprintln!("{} {}", "Daemon error:".red().bold(), message);
                         }
                         _ => {}
@@ -262,10 +268,11 @@ async fn main() -> anyhow::Result<()> {
                 }
             }
 
-            // Direct fallback
-            let effect_mode = EffectMode::from_name(&mode)
-                .ok_or_else(|| anyhow::anyhow!("Unknown effect mode '{}'", mode))?;
+            if typing {
+                anyhow::bail!("Typing effects require ak820d. Start it and retry.");
+            }
 
+            // Direct fallback for firmware effects
             let dir = match direction.as_deref() {
                 Some("left") => Direction::Left,
                 _ => Direction::Right,

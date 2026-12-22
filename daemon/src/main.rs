@@ -180,6 +180,7 @@ mod win_input {
         active_input: Arc<AtomicBool>,
         engine_input: Arc<parking_lot::Mutex<TypingEngine>>,
         hwnd_store: Arc<AtomicIsize>,
+        ready: std::sync::mpsc::Sender<std::io::Result<()>>,
     ) {
         info!("Daemon Windows Raw Input keyboard listener thread started");
         ENGINE_TLS.with(|cell| {
@@ -223,14 +224,12 @@ mod win_input {
         };
 
         if hwnd.is_null() {
-            error!("Failed to create Windows Raw Input message window: {}", std::io::Error::last_os_error());
+            let _ = ready.send(Err(std::io::Error::last_os_error()));
             ENGINE_TLS.with(|cell| {
                 *cell.borrow_mut() = None;
             });
             return;
         }
-
-        hwnd_store.store(hwnd as isize, Ordering::SeqCst);
 
         let rid = RAWINPUTDEVICE {
             usUsagePage: 0x01,
@@ -239,10 +238,15 @@ mod win_input {
             hwndTarget: hwnd,
         };
         if unsafe { RegisterRawInputDevices(&rid, 1, std::mem::size_of::<RAWINPUTDEVICE>() as u32) } == 0 {
-            error!("RegisterRawInputDevices failed: {}", std::io::Error::last_os_error());
-        } else {
-            info!("Registered global Windows Raw Input keyboard sink (RIDEV_INPUTSINK)");
+            let _ = ready.send(Err(std::io::Error::last_os_error()));
+            unsafe {
+                DestroyWindow(hwnd);
+            }
+            return;
         }
+        hwnd_store.store(hwnd as isize, Ordering::SeqCst);
+        let _ = ready.send(Ok(()));
+        info!("Registered global Windows Raw Input keyboard sink (RIDEV_INPUTSINK)");
 
         let mut msg: MSG = unsafe { std::mem::zeroed() };
         while active_input.load(Ordering::SeqCst) {
@@ -425,26 +429,27 @@ impl DaemonState {
         self.stop_typing();
     }
 
-    fn start_typing_stream(&mut self, mode: TypingMode, brightness: u8) {
+    fn apply_effect(&mut self, settings: &EffectSettings) -> anyhow::Result<()> {
+        if let Some(mode) = settings.mode.to_typing_mode() {
+            return self.start_typing_stream(mode, settings.brightness);
+        }
+        self.stop_all_streaming();
+        self.ensure_device()?.set_lighting(settings)?;
+        Ok(())
+    }
+
+    fn start_typing_stream(&mut self, mode: TypingMode, brightness: u8) -> anyhow::Result<()> {
         if self.typing_active.load(Ordering::SeqCst) {
             self.typing_engine.lock().set_mode(mode);
             self.typing_brightness.store(brightness, Ordering::Relaxed);
-            return;
+            return Ok(());
         }
 
         self.stop_all_streaming();
 
-        let dev = match self.ensure_device() {
-            Ok(d) => d,
-            Err(e) => {
-                warn!("Cannot start typing stream without active device: {}", e);
-                return;
-            }
-        };
-
-        if let Err(e) = dev.enter_live_music_mode() {
-            warn!("Warning initializing live frame mode for typing: {}", e);
-        }
+        let dev = self.ensure_device()?;
+        dev.enter_live_music_mode()?;
+        dev.send_live_frame(&[Color::BLACK; TOTAL_LEDS])?;
 
         self.typing_engine.lock().set_mode(mode);
         self.typing_brightness.store(brightness, Ordering::Relaxed);
@@ -460,9 +465,21 @@ impl DaemonState {
         // 1. OS keyboard input listener thread (evdev on Linux, Raw Input on Windows)
         let hwnd_store = Arc::clone(&self.typing_hwnd);
         #[cfg(target_os = "windows")]
-        let input_handle = std::thread::spawn(move || {
-            win_input::run_raw_input_loop(active_input, engine_input, hwnd_store);
-        });
+        let input_handle = {
+            let (ready, rx) = std::sync::mpsc::channel();
+            let handle = std::thread::spawn(move || {
+                win_input::run_raw_input_loop(active_input, engine_input, hwnd_store, ready);
+            });
+            if let Err(e) = rx
+                .recv()
+                .unwrap_or_else(|_| Err(std::io::Error::other("Input thread exited")))
+            {
+                self.typing_active.store(false, Ordering::SeqCst);
+                let _ = handle.join();
+                anyhow::bail!("Could not start Windows keyboard input: {e}");
+            }
+            handle
+        };
 
         #[cfg(not(target_os = "windows"))]
         let input_handle = std::thread::spawn(move || {
@@ -575,6 +592,7 @@ impl DaemonState {
 
         self.typing_handle = Some(render_handle);
         self.typing_input_handle = Some(input_handle);
+        Ok(())
     }
 
     fn start_custom_stream(&mut self) {
@@ -629,6 +647,10 @@ impl DaemonState {
         self.custom_hid_handle = Some(handle);
     }
 
+    fn restore_lighting(&mut self) -> anyhow::Result<()> {
+        self.apply_effect(&self.last_settings.clone())
+    }
+
     fn apply_saved_state(&mut self) {
         let cat = self.persistent_config.active_category.clone();
         if cat == "canvas" || self.persistent_config.canvas.is_active {
@@ -645,19 +667,10 @@ impl DaemonState {
             }
             self.custom_brightness.store(self.persistent_config.canvas.brightness, Ordering::Relaxed);
             self.start_custom_stream();
-        } else if cat == "music" {
-            // Apply fallback lighting effect until visualizer is explicitly active
-            let settings = EffectSettings::from(self.persistent_config.lighting.clone());
-            if let Ok(dev) = self.ensure_device() {
-                let _ = dev.set_lighting(&settings);
-            }
         } else {
-            let settings = EffectSettings::from(self.persistent_config.lighting.clone());
-            self.last_settings = settings.clone();
-            if let Some(typing_mode) = settings.mode.to_typing_mode() {
-                self.start_typing_stream(typing_mode, settings.brightness);
-            } else if let Ok(dev) = self.ensure_device() {
-                let _ = dev.set_lighting(&settings);
+            // Use the last lighting effect until audio is explicitly started.
+            if let Err(e) = self.restore_lighting() {
+                warn!("Could not restore lighting: {e}");
             }
         }
 
@@ -897,7 +910,17 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
         }
 
         DaemonRequest::SetMode { mode, device } => {
+            // The render thread owns the previous device handle.
+            let resume_typing = st.typing_active.load(Ordering::SeqCst);
+            st.stop_typing();
             st.set_mode_preference(&mode, device);
+            if resume_typing {
+                if let Err(e) = st.restore_lighting() {
+                    return DaemonResponse::Error {
+                        message: format!("Failed to resume typing effects: {e}"),
+                    };
+                }
+            }
             match st.ensure_device() {
                 Ok(dev) => DaemonResponse::Ok {
                     message: format!(
@@ -956,36 +979,22 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
                 custom_color: custom_c,
             };
 
+            if let Err(e) = st.apply_effect(&settings) {
+                st.device = None;
+                return DaemonResponse::Error {
+                    message: format!("Failed to set effect: {e}"),
+                };
+            }
             st.last_settings = settings.clone();
             st.persistent_config.active_category = "effect".to_string();
             st.persistent_config.canvas.is_active = false;
             st.persistent_config.lighting = settings.clone().into();
             let _ = st.persistent_config.save();
 
-            // Check if this is an interactive software typing mode
-            if let Some(typing_mode) = effect_mode.to_typing_mode() {
-                st.start_typing_stream(typing_mode, bri);
-                return DaemonResponse::Ok {
-                    message: format!("Activated interactive typing effect: {}", typing_mode.name()),
-                };
-            }
-
-            st.stop_all_streaming();
-
-            match st.ensure_device() {
-                Ok(dev) => match dev.set_lighting(&settings) {
-                    Ok(_) => DaemonResponse::Ok {
-                        message: format!("Set hardware effect to {:?}", effect_mode),
-                    },
-                    Err(e) => {
-                        st.device = None;
-                        DaemonResponse::Error {
-                            message: format!("Failed to set effect: {}", e),
-                        }
-                    }
-                },
-                Err(e) => DaemonResponse::Error {
-                    message: format!("Device not connected: {}", e),
+            DaemonResponse::Ok {
+                message: match effect_mode.to_typing_mode() {
+                    Some(mode) => format!("Activated interactive typing effect: {}", mode.name()),
+                    None => format!("Set hardware effect to {:?}", effect_mode),
                 },
             }
         }
@@ -1263,9 +1272,10 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
 
         DaemonRequest::StopMusic => {
             st.stop_music();
-            let last = st.last_settings.clone();
-            if let Ok(dev) = st.ensure_device() {
-                let _ = dev.set_lighting(&last);
+            if let Err(e) = st.restore_lighting() {
+                return DaemonResponse::Error {
+                    message: format!("Failed to restore lighting: {e}"),
+                };
             }
             st.persistent_config.active_category = "effect".to_string();
             let _ = st.persistent_config.save();
@@ -1408,6 +1418,52 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
             std::process::exit(0);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn restored_typing_effect_updates_the_live_engine() {
+    let mut st = DaemonState::new(None);
+    // Simulate an existing stream so no physical device or input listener is needed.
+    st.typing_active.store(true, Ordering::SeqCst);
+    st.last_settings.mode = EffectMode::TypingShockwave;
+    st.last_settings.brightness = 3;
+    st.restore_lighting().unwrap();
+    assert_eq!(st.typing_brightness.load(Ordering::Relaxed), 3);
+    let mut engine = st.typing_engine.lock();
+    assert_eq!(engine.mode, TypingMode::ShockwaveRipple);
+    let key = find_key_by_name("a").unwrap();
+    engine.on_key_down(
+        key.hw_idx,
+        key.row,
+        key.col,
+        key.rect.center_x(),
+        key.rect.center_y(),
+    );
+    assert_ne!(engine.update(0.016)[key.hw_idx], Color::BLACK);
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn missing_keyboard_does_not_acknowledge_or_save_typing_effect() {
+    let mut st = DaemonState::new(None);
+    st.devnode_override = Some("nonexistent-test-device".into());
+    let saved = st.persistent_config.clone();
+    let state = Arc::new(Mutex::new(st));
+    let request = DaemonRequest::SetEffect {
+        mode: "typing-splash".into(),
+        brightness: Some(3),
+        speed: None,
+        direction: None,
+        color: None,
+    };
+    assert!(matches!(
+        process_request(request, &state).await,
+        DaemonResponse::Error { .. }
+    ));
+    let st = state.lock().await;
+    assert!(!st.typing_active.load(Ordering::SeqCst));
+    assert_eq!(st.persistent_config, saved);
 }
 
 #[cfg(test)]

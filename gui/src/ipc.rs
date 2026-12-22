@@ -4,11 +4,13 @@ use ajazz_rgb::color::Color;
 use ajazz_rgb::effects::{EffectMode, EffectSettings};
 use ajazz_rgb::layout::TOTAL_LEDS;
 use serde::{Deserialize, Serialize};
+use std::io::{self, ErrorKind};
 #[cfg(unix)]
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 #[cfg(unix)]
 use tokio::net::UnixStream;
 
@@ -113,32 +115,91 @@ pub enum DaemonResponse {
     Error { message: String },
 }
 
-pub async fn send_daemon_request(req: DaemonRequest) -> Result<DaemonResponse, String> {
+async fn connect_daemon() -> io::Result<impl AsyncRead + AsyncWrite + Unpin> {
     #[cfg(unix)]
-    let stream = {
-        let socket_path = default_socket_path();
-        UnixStream::connect(&socket_path)
-            .await
-            .map_err(|e| format!("Could not connect to {}: {}", socket_path.display(), e))?
-    };
+    return UnixStream::connect(default_socket_path()).await;
 
     #[cfg(windows)]
-    let stream = {
+    {
         use tokio::net::windows::named_pipe::ClientOptions;
         let pipe_name = default_pipe_name();
         let mut attempts = 0u8;
         loop {
             match ClientOptions::new().open(&pipe_name) {
-                Ok(client) => break client,
+                Ok(client) => return Ok(client),
                 Err(e) if e.raw_os_error() == Some(231) && attempts < 25 => {
                     attempts += 1;
                     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
                 }
-                Err(e) => return Err(format!("Could not connect to {}: {}", pipe_name, e)),
+                Err(e) => return Err(e),
             }
         }
-    };
+    }
+}
 
+fn mode_arg(preferred: Option<HardwareConnection>) -> &'static str {
+    match preferred {
+        Some(HardwareConnection::Wired) => "wired",
+        Some(HardwareConnection::Wireless24G) => "2.4g",
+        Some(HardwareConnection::Bluetooth) => "bluetooth",
+        _ => "auto",
+    }
+}
+
+fn start_daemon(preferred: Option<HardwareConnection>) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        let path = std::env::current_exe()?.with_file_name("ak820d.exe");
+        std::process::Command::new(path)
+            .args(["--mode", mode_arg(preferred)])
+            .spawn()?;
+        Ok(())
+    }
+    #[cfg(unix)]
+    {
+        let _ = preferred;
+        // Let the user service own the socket and the daemon's lifetime.
+        let status = std::process::Command::new("systemctl")
+            .args(["--user", "start", "--no-block", "ak820d.service"])
+            .status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(io::Error::other("Could not start ak820d.service"))
+        }
+    }
+}
+
+async fn connect_for_typing<S, F: std::future::Future<Output = io::Result<S>>>(
+    mut connect: impl FnMut() -> F,
+    start: impl FnOnce() -> io::Result<()>,
+) -> io::Result<S> {
+    let offline =
+        |e: &io::Error| matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused);
+    match connect().await {
+        Err(e) if offline(&e) => start()?,
+        result => return result,
+    }
+    // Retry only the connection. Never replay a command after a lost reply.
+    for _ in 0..60 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        match connect().await {
+            Err(e) if offline(&e) => continue,
+            result => return result,
+        }
+    }
+    Err(io::Error::new(ErrorKind::TimedOut, "ak820d did not start"))
+}
+
+pub async fn send_daemon_request(req: DaemonRequest) -> Result<DaemonResponse, String> {
+    let stream = connect_daemon().await.map_err(|e| e.to_string())?;
+    exchange(stream, req).await
+}
+
+async fn exchange(
+    stream: impl AsyncRead + AsyncWrite + Unpin,
+    req: DaemonRequest,
+) -> Result<DaemonResponse, String> {
     let (reader, mut writer) = tokio::io::split(stream);
     let mut payload = serde_json::to_vec(&req).map_err(|e| e.to_string())?;
     payload.push(b'\n');
@@ -176,12 +237,68 @@ pub struct CoordinatorSharedState {
     pub direct_device: Option<Arc<AjazzDevice>>,
 }
 
+async fn apply_lighting<S: AsyncRead + AsyncWrite + Unpin>(
+    shared: &parking_lot::RwLock<CoordinatorSharedState>,
+    settings: &EffectSettings,
+    typing_connection: impl AsyncFnOnce(Option<HardwareConnection>) -> io::Result<S>,
+) -> Result<(), String> {
+    // Resolve the route on the worker, after any queued refresh or daemon launch.
+    let (mode, preferred, direct) = {
+        let s = shared.read();
+        (
+            s.mode.clone(),
+            s.preferred_connection,
+            s.direct_device.clone(),
+        )
+    };
+    if mode == ConnectionMode::Disconnected {
+        return Err("Connect a keyboard to apply lighting.".into());
+    }
+    let typing = settings.mode.to_typing_mode().is_some();
+    if !typing && mode == ConnectionMode::ConnectedDirectHid {
+        return direct
+            .ok_or("Keyboard disconnected.")?
+            .set_lighting(settings)
+            .map_err(|e| e.to_string());
+    }
+
+    let request = DaemonRequest::SetEffect {
+        mode: settings.mode.name().to_string(),
+        brightness: Some(settings.brightness),
+        speed: Some(settings.speed),
+        direction: Some(match settings.direction {
+            ajazz_rgb::effects::Direction::Right => "right".into(),
+            ajazz_rgb::effects::Direction::Left => "left".into(),
+        }),
+        color: settings.custom_color.map(|c| c.to_hex()),
+    };
+    let response = if typing {
+        let stream = typing_connection(preferred)
+            .await
+            .map_err(|e| format!("Start ak820d for typing effects. {e}"))?;
+        exchange(stream, request).await?
+    } else {
+        send_daemon_request(request).await?
+    };
+    match response {
+        DaemonResponse::Ok { .. } => {
+            let mut s = shared.write();
+            s.mode = ConnectionMode::ConnectedDaemon;
+            s.direct_device = None;
+            s.last_error = None;
+            Ok(())
+        }
+        DaemonResponse::Error { message } => Err(message),
+        _ => Err("Unexpected lighting response from ak820d.".into()),
+    }
+}
+
 enum CoordinatorCmd {
     Refresh { preferred: Option<HardwareConnection> },
     SetHardwareMode(Option<HardwareConnection>),
     DaemonReq(DaemonRequest),
     MusicFrame(std::sync::mpsc::Sender<DaemonResponse>),
-    DirectSetLighting(EffectSettings),
+    SetLighting(EffectSettings, std::sync::mpsc::Sender<Result<(), String>>),
     DirectSetCustomMatrix([Color; TOTAL_LEDS], u8),
     DirectSetSleep(u8),
     DirectEnterMusic,
@@ -275,14 +392,8 @@ impl HardwareCoordinator {
                             }
                         }
                         CoordinatorCmd::SetHardwareMode(pref) => {
-                            let mode_str = match pref {
-                                Some(HardwareConnection::Wired) => "wired",
-                                Some(HardwareConnection::Wireless24G) => "2.4g",
-                                Some(HardwareConnection::Bluetooth) => "bluetooth",
-                                _ => "auto",
-                            };
                             let _ = rt.block_on(send_daemon_request(DaemonRequest::SetMode {
-                                mode: mode_str.to_string(),
+                                mode: mode_arg(pref).to_string(),
                                 device: None,
                             }));
 
@@ -340,11 +451,12 @@ impl HardwareCoordinator {
                                 let _ = tx.send(frame);
                             }
                         }
-                        CoordinatorCmd::DirectSetLighting(settings) => {
-                            let dev_opt = shared_bg.read().direct_device.clone();
-                            if let Some(dev) = dev_opt {
-                                let _ = dev.set_lighting(&settings);
-                            }
+                        CoordinatorCmd::SetLighting(settings, reply) => {
+                            let result =
+                                rt.block_on(apply_lighting(&shared_bg, &settings, async |pref| {
+                                    connect_for_typing(connect_daemon, || start_daemon(pref)).await
+                                }));
+                            let _ = reply.send(result);
                         }
                         CoordinatorCmd::DirectSetCustomMatrix(matrix, brightness) => {
                             let dev_opt = shared_bg.read().direct_device.clone();
@@ -410,7 +522,7 @@ impl HardwareCoordinator {
 
     /// Set preferred hardware connection (Wired, 2.4G, Bluetooth, or None for Auto)
     pub fn set_hardware_mode(&mut self, pref: Option<HardwareConnection>) {
-        self.preferred_connection = pref;
+        self.shared.write().preferred_connection = pref;
         let _ = self.cmd_tx.send(CoordinatorCmd::SetHardwareMode(pref));
         self.sync();
     }
@@ -424,29 +536,15 @@ impl HardwareCoordinator {
     }
 
     /// Set RGB lighting effect without blocking the GUI thread.
-    pub fn set_effect(&mut self, settings: &EffectSettings) -> Result<(), String> {
-        if self.mode == ConnectionMode::ConnectedDaemon {
-            let req = DaemonRequest::SetEffect {
-                mode: settings.mode.name().to_string(),
-                brightness: Some(settings.brightness),
-                speed: Some(settings.speed),
-                direction: Some(if settings.direction == ajazz_rgb::effects::Direction::Right {
-                    "right".to_string()
-                } else {
-                    "left".to_string()
-                }),
-                color: settings.custom_color.map(|c| c.to_hex()),
-            };
-            let _ = self.cmd_tx.send(CoordinatorCmd::DaemonReq(req));
-            Ok(())
-        } else if self.direct_device.is_some() {
-            let _ = self
-                .cmd_tx
-                .send(CoordinatorCmd::DirectSetLighting(settings.clone()));
-            Ok(())
-        } else {
-            Err("No keyboard connection available".to_string())
-        }
+    pub fn set_effect(
+        &self,
+        settings: &EffectSettings,
+    ) -> std::sync::mpsc::Receiver<Result<(), String>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = self
+            .cmd_tx
+            .send(CoordinatorCmd::SetLighting(settings.clone(), tx));
+        rx
     }
 
     /// Set static color across all keys.
@@ -467,7 +565,7 @@ impl HardwareCoordinator {
                 palette_color: ajazz_rgb::color::PaletteColor::Rainbow,
                 custom_color: Some(color),
             };
-            let _ = self.cmd_tx.send(CoordinatorCmd::DirectSetLighting(settings));
+            self.set_effect(&settings);
             Ok(())
         } else {
             Err("No keyboard connection available".to_string())
@@ -668,3 +766,75 @@ impl HardwareCoordinator {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn typing_from_direct_hid_starts_daemon_and_sends_effect() {
+        let shared = parking_lot::RwLock::new(CoordinatorSharedState {
+            mode: ConnectionMode::ConnectedDirectHid,
+            preferred_connection: Some(HardwareConnection::Wired),
+            status: None,
+            device_info: None,
+            available_devices: vec![],
+            direct_device: None,
+            last_error: None,
+        });
+        let settings = EffectSettings {
+            mode: EffectMode::TypingSplash,
+            brightness: 3,
+            ..Default::default()
+        };
+        let (client, server) = tokio::io::duplex(1024);
+        let mut started = false;
+        let apply = apply_lighting(&shared, &settings, async |pref| {
+            assert_eq!(pref, Some(HardwareConnection::Wired));
+            let mut attempts = [Err(ErrorKind::NotFound.into()), Ok(client)].into_iter();
+            connect_for_typing(
+                || std::future::ready(attempts.next().unwrap()),
+                || {
+                    started = true;
+                    Ok(())
+                },
+            )
+            .await
+        });
+        let daemon = async {
+            let (reader, mut writer) = tokio::io::split(server);
+            let line = BufReader::new(reader)
+                .lines()
+                .next_line()
+                .await
+                .unwrap()
+                .unwrap();
+            let request = serde_json::from_str::<DaemonRequest>(&line).unwrap();
+            assert!(
+                matches!(request, DaemonRequest::SetEffect { mode, brightness: Some(3), .. }
+                if mode == "typing-splash")
+            );
+            writer
+                .write_all(b"{\"status\":\"Ok\",\"data\":{\"message\":\"started\"}}\n")
+                .await
+                .unwrap();
+        };
+        let (result, ()) = tokio::join!(apply, daemon);
+        result.unwrap();
+        assert!(started);
+        assert_eq!(shared.read().mode, ConnectionMode::ConnectedDaemon);
+    }
+
+    #[tokio::test]
+    async fn typing_does_not_launch_a_second_daemon_or_retry_access_errors() {
+        for reply in [Ok(()), Err(io::Error::from(ErrorKind::PermissionDenied))] {
+            let expected = reply.is_ok();
+            let mut reply = Some(reply);
+            let result = connect_for_typing(
+                || std::future::ready(reply.take().unwrap()),
+                || panic!("unexpected launch"),
+            )
+            .await;
+            assert_eq!(result.is_ok(), expected);
+        }
+    }
+}

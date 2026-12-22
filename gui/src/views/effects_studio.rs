@@ -4,6 +4,7 @@ use ajazz_rgb::color::{Color, PaletteColor};
 use ajazz_rgb::effects::{Direction, EffectMode, EffectSettings};
 use egui::{vec2, Ui};
 use std::str::FromStr;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::SystemTime;
 
 pub struct EffectsStudioState {
@@ -11,6 +12,8 @@ pub struct EffectsStudioState {
     pub is_custom_color: bool,
     pub hex_input: String,
     pub status_message: Option<(String, bool)>, // (message, is_success)
+    pending: Option<Receiver<Result<(), String>>>,
+    confirm_apply: bool,
     rng_seed: u32,
 }
 
@@ -26,12 +29,33 @@ impl Default for EffectsStudioState {
             is_custom_color: false,
             hex_input: "#A8C7FA".to_string(),
             status_message: None,
+            pending: None,
+            confirm_apply: false,
             rng_seed: seed,
         }
     }
 }
 
 impl EffectsStudioState {
+    pub fn apply(&mut self, coordinator: &HardwareCoordinator, confirm: bool) {
+        self.pending = Some(coordinator.set_effect(&self.current_settings));
+        self.confirm_apply = confirm;
+        self.status_message = None;
+    }
+
+    fn poll_apply(&mut self) {
+        let Some(reply) = &self.pending else { return };
+        self.status_message = match reply.try_recv() {
+            Ok(Ok(())) => self
+                .confirm_apply
+                .then(|| ("Lighting sent to keyboard.".into(), true)),
+            Ok(Err(error)) => Some((error, false)),
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Some(("Lighting worker stopped.".into(), false)),
+        };
+        self.pending = None;
+    }
+
     pub fn random_color(&mut self) -> Color {
         self.rng_seed = self.rng_seed.wrapping_mul(1664525).wrapping_add(1013904223);
         let h = (self.rng_seed >> 8) as f32 / 16777216.0;
@@ -218,18 +242,15 @@ pub fn render_effects_studio(
         } else {
             caption(
                 ui,
-                "Run the background daemon for typing effects on the keyboard.",
+                "Typing effects use ak820d, which starts automatically when needed.",
             );
         }
     }
     ui.add_space(8.);
     let apply = action(ui, "Apply to Keyboard", true);
     if changed || apply {
-        state.status_message = match coordinator.set_effect(&state.current_settings) {
-            Ok(()) if apply => Some(("Lighting sent to keyboard.".into(), true)),
-            Ok(()) => None,
-            Err(_) => Some(("Preview only. Connect a keyboard to apply.".into(), false)),
-        };
+        state.apply(coordinator, apply);
     }
+    state.poll_apply();
     notice(ui, &state.status_message);
 }

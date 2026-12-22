@@ -50,7 +50,9 @@ The toolbar shows the connection and, when available, battery level. Pick a view
 
 ### 2.2 Lighting
 
-Choose **Built-in** for firmware effects or **Typing** for effects triggered by keypresses. Typing effects on the physical keyboard require `ak820d`. Adjust brightness, speed and direction where available. Choose **Solid** to use a swatch, color picker or hex code.
+Choose **Built-in** for firmware effects or **Typing** for effects triggered by keypresses. Adjust brightness, speed and direction where available. Choose **Solid** to use a swatch, color picker or hex code.
+
+Typing effects use `ak820d` to stream colors to the keyboard even when Studio is in the background. Studio starts the bundled daemon on Windows or requests the `ak820d.service` user service on Linux when needed. If your Linux installation lacks the service, run `ak820d` manually and select **Apply to Keyboard**. The daemon needs permission to read keyboard events.
 
 Changes are sent live. **Apply to Keyboard** resends the settings, for example after reconnecting. **Pause Preview** only pauses the on-screen animation.
 
