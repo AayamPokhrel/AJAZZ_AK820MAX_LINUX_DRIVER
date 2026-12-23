@@ -1,3 +1,4 @@
+use super::party::{Graphic, GRAPHICS};
 use crate::audio_worker::AudioVisualizerWorker;
 use crate::ipc::HardwareCoordinator;
 use crate::theme::*;
@@ -10,6 +11,7 @@ use ajazz_rgb::color::Color;
 use egui::{pos2, vec2, Color32, Rect, Ui};
 
 pub struct MusicStudioState {
+    pub graphic: Graphic,
     pub style: VisualizerStyle,
     pub color_mode: ColorMode,
     pub palette: ColorPalette,
@@ -28,6 +30,7 @@ pub struct MusicStudioState {
 impl Default for MusicStudioState {
     fn default() -> Self {
         Self {
+            graphic: Graphic::Chaos,
             style: VisualizerStyle::Spectrum,
             color_mode: ColorMode::Palette(ColorPalette::StockClassic),
             palette: ColorPalette::StockClassic,
@@ -142,6 +145,7 @@ pub fn render_music_studio(
         },
         true,
     );
+    picker(ui, "Fullscreen graphic", &mut s.graphic, GRAPHICS);
     let fullscreen = ui
         .add_enabled_ui(audio.is_active, |ui| {
             action(ui, "Party Fullscreen     F11", false)
@@ -153,7 +157,7 @@ pub fn render_music_studio(
         notice(ui, &s.status_message);
     }
     divider(ui);
-    picker(ui, "Style", &mut s.style, STYLES);
+    picker(ui, "Keyboard style", &mut s.style, STYLES);
     let gradient = match s.color_mode {
         ColorMode::CustomGradient { .. } => s.color_mode.clone(),
         _ => ColorMode::CustomGradient {

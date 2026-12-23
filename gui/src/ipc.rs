@@ -106,6 +106,8 @@ pub enum DaemonResponse {
         levels: [f32; ajazz_audio::AUDIO_BANDS],
         bass: f32,
         beat: bool,
+        #[serde(default)]
+        dynamics: Option<ajazz_audio::spectrum::Dynamics>,
     },
     Ok { message: String },
     Pong,

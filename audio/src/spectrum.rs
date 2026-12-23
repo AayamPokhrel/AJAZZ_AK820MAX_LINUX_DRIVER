@@ -12,6 +12,13 @@ pub const BAND_LABELS: [&str; AUDIO_BANDS] = [
     "1.8k", "2.8k", "4.2k", "6k", "8.5k", "11.5k", "14k", "18k",
 ];
 
+/// Fast envelopes for motion. The LED meters have a separate, user-set decay.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct Dynamics {
+    pub bands: [f32; AUDIO_BANDS],
+    pub hit: f32,
+}
+
 pub struct SpectrumAnalyzer {
     fft: Arc<dyn RealToComplex<f32>>,
     hanning_window: Vec<f32>,
@@ -29,6 +36,10 @@ pub struct SpectrumAnalyzer {
     pub energy: f32,
     pub bass: f32,
     pub beat_detected: bool,
+    pub dynamics: Dynamics,
+    recent: [f32; AUDIO_BANDS],
+    beat_cooldown: f32,
+    last_attack: f32,
     last_bass: f32,
 }
 
@@ -101,6 +112,10 @@ impl SpectrumAnalyzer {
             energy: 0.0,
             bass: 0.0,
             beat_detected: false,
+            dynamics: Dynamics::default(),
+            recent: [0.; AUDIO_BANDS],
+            beat_cooldown: 0.,
+            last_attack: 0.,
             last_bass: 0.0,
         }
     }
@@ -207,6 +222,10 @@ impl SpectrumAnalyzer {
 
         // Exponential decay factor scaled by dt and decay_speed
         let decay_factor = (-self.decay_speed * dt).exp().clamp(0.65, 0.96);
+        let fast_decay = (-14. * dt).exp();
+        let average_weight = 1. - (-5. * dt).exp();
+        let mut bass_rise = 0.0_f32;
+        let mut flux = 0.0_f32;
 
         for i in 0..AUDIO_BANDS {
             let db = dbs[i];
@@ -227,6 +246,23 @@ impl SpectrumAnalyzer {
             } else {
                 norm
             };
+
+            // Measure attacks before meter smoothing. Work in amplitude relative
+            // to each band's recent peak, with a floor to reject faint FFT leakage.
+            let reference = self.band_peak_db[i].max(self.global_peak_db - 24.);
+            let amplitude = if val > 0. {
+                10.0_f32.powf((db - reference) / 20.).min(1.)
+            } else {
+                0.
+            };
+            let rise = (amplitude - self.recent[i]).max(0.);
+            self.recent[i] += (amplitude - self.recent[i]) * average_weight;
+            self.dynamics.bands[i] = (self.dynamics.bands[i] * fast_decay)
+                .max((amplitude * 0.68 + rise * 0.85).min(1.));
+            if i < 4 {
+                bass_rise = bass_rise.max(rise);
+            }
+            flux += rise * rise;
 
             // Instant punch on transients (attack), smooth gravitational decay
             if val > self.levels[i] {
@@ -253,8 +289,20 @@ impl SpectrumAnalyzer {
         self.energy = self.levels.iter().sum::<f32>() / AUDIO_BANDS as f32;
         let raw_bass = self.levels[0..3].iter().copied().fold(0.0f32, f32::max);
 
-        // Beat detection: rapid transient surge in sub/bass bands (>0.15 step increase)
-        self.beat_detected = raw_bass > 0.45 && (raw_bass - self.last_bass) > 0.12;
+        // Catch both kicks and broadband attacks (e.g. snares), once per hit.
+        // Carry the impulse across video frames even if the client misses its onset.
+        self.beat_cooldown = (self.beat_cooldown - dt).max(0.);
+        let bass_jump = raw_bass > 0.45 && raw_bass - self.last_bass > 0.12;
+        let attack = (bass_rise / 0.34).max((flux / 0.85).sqrt());
+        self.beat_detected = self.beat_cooldown == 0.
+            && (bass_jump || (attack > 1. && attack > self.last_attack + 0.08));
+        self.last_attack = attack;
+        if self.beat_detected {
+            self.beat_cooldown = 0.175;
+            self.dynamics.hit = 1.;
+        } else {
+            self.dynamics.hit *= (-7.5 * dt).exp();
+        }
         self.last_bass = raw_bass;
 
         self.bass = if raw_bass > self.bass {

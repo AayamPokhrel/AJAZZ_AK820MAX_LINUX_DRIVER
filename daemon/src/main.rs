@@ -278,6 +278,7 @@ mod win_input {
 }
 
 struct MusicFrame {
+    dynamics: ajazz_audio::spectrum::Dynamics,
     colors: [Color; TOTAL_LEDS],
     levels: [f32; ajazz_audio::AUDIO_BANDS],
     bass: f32,
@@ -869,6 +870,7 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
                         levels: frame.levels,
                         bass: frame.bass,
                         beat: frame.beat,
+                        dynamics: frame.dynamics,
                     };
                 }
             }
@@ -1243,6 +1245,7 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
                         levels: analyzer.levels(),
                         bass: analyzer.bass,
                         beat: analyzer.beat_detected,
+                        dynamics: analyzer.dynamics,
                     });
 
                     // Overwrite single-slot buffer for HID writer thread
@@ -1475,6 +1478,7 @@ async fn music_preview_exposes_only_the_active_stream() {
         levels: [0.25; ajazz_audio::AUDIO_BANDS],
         bass: 0.75,
         beat: true,
+        dynamics: ajazz_audio::spectrum::Dynamics { bands: [0.5; ajazz_audio::AUDIO_BANDS], hit: 0.9 },
     });
     let active = Arc::clone(&st.music_active);
     let state = Arc::new(Mutex::new(st));
@@ -1486,6 +1490,7 @@ async fn music_preview_exposes_only_the_active_stream() {
     assert_eq!(json["data"]["levels"][0], 0.25);
     assert_eq!(json["data"]["bass"], 0.75);
     assert_eq!(json["data"]["beat"], true);
+    assert_eq!(json["data"]["dynamics"]["bands"][0], 0.5);
 
     active.store(false, Ordering::SeqCst);
     assert!(matches!(

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 #[cfg(target_os = "linux")]
 use std::thread::{self, JoinHandle};
 use thiserror::Error;
@@ -79,9 +80,32 @@ enum BackendHandle {
     Cpal(cpal::Stream),
 }
 
+struct SampleBuffer {
+    samples: Vec<f32>,
+    last_input: Instant,
+}
+
+impl SampleBuffer {
+    fn new(capacity: usize) -> Self {
+        Self { samples: Vec::with_capacity(capacity), last_input: Instant::now() }
+    }
+
+    fn latest(&mut self, count: usize) -> Vec<f32> {
+        // WASAPI loopback can stop delivering callbacks when playback pauses.
+        // Feed silence to let both the LEDs and the animation settle.
+        if self.last_input.elapsed() > Duration::from_millis(100) {
+            self.samples.clear();
+            return vec![0.; count];
+        }
+        let start = self.samples.len().saturating_sub(count);
+        self.samples.drain(..start);
+        self.samples.clone()
+    }
+}
+
 pub struct AudioCapture {
     _handle: BackendHandle,
-    sample_buffer: Arc<Mutex<Vec<f32>>>,
+    sample_buffer: Arc<Mutex<SampleBuffer>>,
     sample_rate: u32,
     source_name: String,
 }
@@ -194,7 +218,7 @@ impl AudioCapture {
         )
         .map_err(|e| AudioError::Pulse(format!("Simple::new error: {}", e)))?;
 
-        let sample_buffer = Arc::new(Mutex::new(Vec::with_capacity(4096)));
+        let sample_buffer = Arc::new(Mutex::new(SampleBuffer::new(4096)));
         let buf_clone = Arc::clone(&sample_buffer);
         let running = Arc::new(AtomicBool::new(true));
         let running_clone = Arc::clone(&running);
@@ -210,7 +234,9 @@ impl AudioCapture {
                     };
                     match simple.read(slice) {
                         Ok(()) => {
-                            let mut buf = buf_clone.lock().unwrap();
+                            let mut buffer = buf_clone.lock().unwrap();
+                            buffer.last_input = Instant::now();
+                            let buf = &mut buffer.samples;
                             for &s in &chunk {
                                 buf.push(s as f32 / 32768.0);
                             }
@@ -306,14 +332,16 @@ impl AudioCapture {
         let sample_rate = config.sample_rate().0;
         let channels = config.channels().max(1) as usize;
 
-        let sample_buffer = Arc::new(Mutex::new(Vec::with_capacity(16384)));
+        let sample_buffer = Arc::new(Mutex::new(SampleBuffer::new(16384)));
         let buf_clone = Arc::clone(&sample_buffer);
 
         let err_fn = |err| {
             error!("Audio stream error: {}", err);
         };
 
-        let push_samples = |buf: &mut Vec<f32>, iter: &mut dyn Iterator<Item = f32>| {
+        let push_samples = |buffer: &mut SampleBuffer, iter: &mut dyn Iterator<Item = f32>| {
+            buffer.last_input = Instant::now();
+            let buf = &mut buffer.samples;
             buf.extend(iter);
             if buf.len() > 32768 {
                 let drain_len = buf.len() - 16384;
@@ -451,14 +479,16 @@ impl AudioCapture {
 
     /// Read the latest `count` samples from the capture buffer and drain older backlog.
     pub fn read_latest(&self, count: usize) -> Vec<f32> {
-        let mut buf = self.sample_buffer.lock().unwrap();
-        if buf.len() <= count {
-            buf.clone()
-        } else {
-            let start = buf.len() - count;
-            let res = buf[start..].to_vec();
-            buf.drain(0..start);
-            res
-        }
+        self.sample_buffer.lock().unwrap().latest(count)
     }
+}
+
+#[test]
+fn stale_loopback_window_decays_to_silence() {
+    let mut buffer = SampleBuffer::new(4);
+    buffer.samples.extend([0.1, 0.2, 0.3, 0.4]);
+    assert_eq!(buffer.latest(2), [0.3, 0.4]);
+    buffer.last_input -= Duration::from_millis(120);
+    assert_eq!(buffer.latest(2), [0., 0.]);
+    assert!(buffer.samples.is_empty());
 }

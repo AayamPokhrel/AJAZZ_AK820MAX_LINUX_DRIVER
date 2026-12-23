@@ -17,6 +17,7 @@ pub struct AudioVisualizerState {
     pub peaks: [f32; AUDIO_BANDS],
     pub bass: f32,
     pub beat_detected: bool,
+    pub dynamics: Option<ajazz_audio::spectrum::Dynamics>,
     pub frame: [Color; TOTAL_LEDS],
     pub error: Option<String>,
 }
@@ -29,6 +30,7 @@ impl Default for AudioVisualizerState {
             peaks: [0.0; AUDIO_BANDS],
             bass: 0.0,
             beat_detected: false,
+            dynamics: None,
             frame: [Color::BLACK; TOTAL_LEDS],
             error: None,
         }
@@ -218,6 +220,7 @@ impl AudioVisualizerWorker {
                     st.peaks = analyzer.peaks();
                     st.bass = analyzer.bass;
                     st.beat_detected = analyzer.beat_detected;
+                    st.dynamics = Some(analyzer.dynamics);
                     st.frame = frame;
                 }
 
@@ -236,6 +239,7 @@ impl AudioVisualizerWorker {
                 st.peaks = [0.0; AUDIO_BANDS];
                 st.bass = 0.0;
                 st.beat_detected = false;
+                st.dynamics = None;
                 st.frame = [Color::BLACK; TOTAL_LEDS];
             }
             info!("GUI Audio Capture Worker stopped cleanly.");

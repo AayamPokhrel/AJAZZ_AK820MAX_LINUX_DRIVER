@@ -403,13 +403,18 @@ fn battery(ui: &mut egui::Ui, level: u8) {
 
 impl eframe::App for Ak820App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.coordinator.sync();
         if let Some(party) = &mut self.party {
-            if party.show(ctx, self.audio_worker.state(), &self.coordinator) {
+            if party.show(
+                ctx,
+                self.audio_worker.state(),
+                &self.coordinator,
+                &mut self.music_state.graphic,
+            ) {
                 self.party = None;
             }
             return;
         }
-        self.coordinator.sync();
         if !self.audio_worker.is_active() && self.last_status_poll.elapsed().as_secs() >= 5 {
             self.last_status_poll = Instant::now();
             self.coordinator.refresh();
