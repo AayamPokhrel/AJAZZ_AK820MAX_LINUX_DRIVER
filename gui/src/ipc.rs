@@ -172,7 +172,7 @@ fn start_daemon(preferred: Option<HardwareConnection>) -> io::Result<()> {
     }
 }
 
-async fn connect_for_typing<S, F: std::future::Future<Output = io::Result<S>>>(
+async fn connect_for_stream<S, F: std::future::Future<Output = io::Result<S>>>(
     mut connect: impl FnMut() -> F,
     start: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<S> {
@@ -242,7 +242,7 @@ pub struct CoordinatorSharedState {
 async fn apply_lighting<S: AsyncRead + AsyncWrite + Unpin>(
     shared: &parking_lot::RwLock<CoordinatorSharedState>,
     settings: &EffectSettings,
-    typing_connection: impl AsyncFnOnce(Option<HardwareConnection>) -> io::Result<S>,
+    stream_connection: impl AsyncFnOnce(Option<HardwareConnection>) -> io::Result<S>,
 ) -> Result<(), String> {
     // Resolve the route on the worker, after any queued refresh or daemon launch.
     let (mode, preferred, direct) = {
@@ -256,8 +256,8 @@ async fn apply_lighting<S: AsyncRead + AsyncWrite + Unpin>(
     if mode == ConnectionMode::Disconnected {
         return Err("Connect a keyboard to apply lighting.".into());
     }
-    let typing = settings.mode.to_typing_mode().is_some();
-    if !typing && mode == ConnectionMode::ConnectedDirectHid {
+    let streamed = settings.mode.requires_daemon();
+    if !streamed && mode == ConnectionMode::ConnectedDirectHid {
         return direct
             .ok_or("Keyboard disconnected.")?
             .set_lighting(settings)
@@ -274,10 +274,10 @@ async fn apply_lighting<S: AsyncRead + AsyncWrite + Unpin>(
         }),
         color: settings.custom_color.map(|c| c.to_hex()),
     };
-    let response = if typing {
-        let stream = typing_connection(preferred)
+    let response = if streamed {
+        let stream = stream_connection(preferred)
             .await
-            .map_err(|e| format!("Start ak820d for typing effects. {e}"))?;
+            .map_err(|e| format!("Start ak820d for this effect. {e}"))?;
         exchange(stream, request).await?
     } else {
         send_daemon_request(request).await?
@@ -456,7 +456,7 @@ impl HardwareCoordinator {
                         CoordinatorCmd::SetLighting(settings, reply) => {
                             let result =
                                 rt.block_on(apply_lighting(&shared_bg, &settings, async |pref| {
-                                    connect_for_typing(connect_daemon, || start_daemon(pref)).await
+                                    connect_for_stream(connect_daemon, || start_daemon(pref)).await
                                 }));
                             let _ = reply.send(result);
                         }
@@ -773,7 +773,17 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn typing_from_direct_hid_starts_daemon_and_sends_effect() {
+    async fn streamed_effects_from_direct_hid_start_daemon_and_send_effect() {
+        for (mode, name) in [
+            (EffectMode::TypingSplash, "typing-splash"),
+            (EffectMode::Scroll, "scroll"),
+            (EffectMode::Galloping, "storm"),
+        ] {
+            check_stream_request(mode, name).await;
+        }
+    }
+
+    async fn check_stream_request(mode: EffectMode, name: &str) {
         let shared = parking_lot::RwLock::new(CoordinatorSharedState {
             mode: ConnectionMode::ConnectedDirectHid,
             preferred_connection: Some(HardwareConnection::Wired),
@@ -784,7 +794,7 @@ mod tests {
             last_error: None,
         });
         let settings = EffectSettings {
-            mode: EffectMode::TypingSplash,
+            mode,
             brightness: 3,
             ..Default::default()
         };
@@ -793,7 +803,7 @@ mod tests {
         let apply = apply_lighting(&shared, &settings, async |pref| {
             assert_eq!(pref, Some(HardwareConnection::Wired));
             let mut attempts = [Err(ErrorKind::NotFound.into()), Ok(client)].into_iter();
-            connect_for_typing(
+            connect_for_stream(
                 || std::future::ready(attempts.next().unwrap()),
                 || {
                     started = true;
@@ -813,7 +823,7 @@ mod tests {
             let request = serde_json::from_str::<DaemonRequest>(&line).unwrap();
             assert!(
                 matches!(request, DaemonRequest::SetEffect { mode, brightness: Some(3), .. }
-                if mode == "typing-splash")
+                if mode == name)
             );
             writer
                 .write_all(b"{\"status\":\"Ok\",\"data\":{\"message\":\"started\"}}\n")
@@ -831,7 +841,7 @@ mod tests {
         for reply in [Ok(()), Err(io::Error::from(ErrorKind::PermissionDenied))] {
             let expected = reply.is_ok();
             let mut reply = Some(reply);
-            let result = connect_for_typing(
+            let result = connect_for_stream(
                 || std::future::ready(reply.take().unwrap()),
                 || panic!("unexpected launch"),
             )

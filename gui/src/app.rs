@@ -40,7 +40,7 @@ pub struct Ak820App {
     pub status_message: Option<(String, bool)>,
     start_instant: Instant,
     last_status_poll: Instant,
-    paused_at: Option<f32>,
+    paused_at: Option<(f32, f32)>,
     reduce: bool,
     transition: Spring,
 }
@@ -61,7 +61,7 @@ impl Ak820App {
         effects_state.current_settings = EffectSettings::from(saved_cfg.lighting.clone());
         if current_tab == AppTab::Effects
             && saved_cfg.active_category == "effect"
-            && saved_cfg.lighting.mode.to_typing_mode().is_some()
+            && saved_cfg.lighting.mode.requires_daemon()
         {
             effects_state.apply(&coordinator, false);
         }
@@ -248,7 +248,7 @@ impl Ak820App {
         let (heading, description) = match self.current_tab {
             AppTab::Effects => (
                 effect_name(s.mode),
-                if s.mode.to_typing_mode().is_some() {
+                if s.mode.is_typing_reactive() {
                     "Press any key to preview"
                 } else {
                     "Lighting preview"
@@ -301,25 +301,27 @@ impl Ak820App {
         } else if paint {
             caption(ui, description);
         }
-        let clock = self
-            .paused_at
-            .unwrap_or_else(|| self.start_instant.elapsed().as_secs_f32());
-        let time = if s.mode.to_typing_mode().is_some() {
-            clock
-        } else {
-            clock * s.speed as f32 / 4.
-                * if s.direction == ajazz_rgb::effects::Direction::Left {
-                    -1.
-                } else {
-                    1.
-                }
-        };
+        let (clock, stream_clock) = self.paused_at.unwrap_or_else(|| {
+            (
+                self.start_instant.elapsed().as_secs_f32(),
+                ajazz_rgb::factory::stream_clock(),
+            )
+        });
         let frame = if (music || device) && audio.is_active {
             audio.frame
         } else if music || device || paint {
             [Color::BLACK; TOTAL_LEDS]
+        } else if s.mode.to_typing_mode().is_some() {
+            FrameRenderer::render(s.mode, clock, s.custom_color, s.brightness as f32 / 5.)
         } else {
-            FrameRenderer::render(s.mode, time, s.custom_color, s.brightness as f32 / 5.)
+            self.effects_state.preview.frame(
+                s,
+                if s.mode.needs_factory_stream() {
+                    stream_clock
+                } else {
+                    clock
+                },
+            )
         };
         ui.vertical_centered(|ui| {
             ui.set_max_width(width);
@@ -357,7 +359,7 @@ impl Ak820App {
                         self.start_instant =
                             Instant::now() - std::time::Duration::from_secs_f32(clock);
                     } else {
-                        self.paused_at = Some(clock);
+                        self.paused_at = Some((clock, stream_clock));
                     }
                 }
             });
@@ -421,19 +423,57 @@ impl eframe::App for Ak820App {
         }
         if self.current_tab == AppTab::Effects && !ctx.wants_keyboard_input() {
             ctx.input(|i| {
-                for key in &i.keys_down {
-                    if i.key_pressed(*key) {
-                        if let Some(k) =
-                            ajazz_rgb::layout::find_key_by_name(&format!("{key:?}").to_lowercase())
-                        {
-                            FrameRenderer::on_preview_key_press(
-                                k.hw_idx,
-                                k.row,
-                                k.col,
-                                k.rect.center_x(),
-                                k.rect.center_y(),
-                            );
+                let mode = self.effects_state.current_settings.mode;
+                if mode.to_typing_mode().is_some() {
+                    for key in &i.keys_down {
+                        if i.key_pressed(*key) {
+                            if let Some(k) = ajazz_rgb::layout::find_key_by_name(
+                                &format!("{key:?}").to_lowercase(),
+                            ) {
+                                FrameRenderer::on_preview_key_press(
+                                    k.hw_idx,
+                                    k.row,
+                                    k.col,
+                                    k.rect.center_x(),
+                                    k.rect.center_y(),
+                                );
+                            }
                         }
+                    }
+                    return;
+                }
+                if !mode.is_typing_reactive() || self.paused_at.is_some() {
+                    return;
+                }
+                for event in &i.events {
+                    let egui::Event::Key {
+                        key,
+                        physical_key,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    } = event
+                    else {
+                        continue;
+                    };
+                    let key = physical_key.unwrap_or(*key);
+                    let name = match key {
+                        egui::Key::Escape => "esc",
+                        egui::Key::Delete => "del",
+                        egui::Key::PageUp => "pgup",
+                        egui::Key::PageDown => "pgdn",
+                        egui::Key::Backtick => "grave",
+                        egui::Key::OpenBracket => "lbracket",
+                        egui::Key::CloseBracket => "rbracket",
+                        egui::Key::Equals => "equal",
+                        _ => key.name(),
+                    };
+                    if let Some(k) = ajazz_rgb::layout::find_key_by_name(name) {
+                        self.effects_state.preview.press(
+                            mode,
+                            k,
+                            self.start_instant.elapsed().as_secs_f32(),
+                        );
                     }
                 }
             });

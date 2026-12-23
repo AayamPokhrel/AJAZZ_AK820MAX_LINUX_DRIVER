@@ -224,7 +224,7 @@ ak820ctl static --color "#00F2FE"
 ak820ctl key --name wasd --color "#00FF88"
 ```
 
-Supported hardware effect modes include: `static`, `breathing`, `spectrum`, `starry`, `ripple-lr`, `ripple-ud`, `flash-away`, `kaleidoscope`, `cross`, `reactive-single`, `picture-scroll`, `waterfall`, `raindrops`, `windmill`, `sine-wave`, `storm`, and interactive typing modes (`gradient-splash`, `neon-shockwave`, `matrix-rain`, `thermal-fire`).
+Lighting effects include `static`, `breathing`, `spectrum`, `flash-away`, `raindrops`, `kaleidoscope`, `ripple`, `starry`, `reactive`, `sine-wave`, `scroll`, `windmill`, `waterfall`, `blossom`, and `storm`. Scroll and Storm use the background daemon (`ak820d`) to stream the preview animation to the keyboard. Both `ripple-lr` and `ripple-ud` select the keyboard's single ripple effect. Press a key to trigger Ripple, Flash away, or Key reactive. Interactive typing effects include `gradient-splash`, `neon-shockwave`, `matrix-rain`, and `thermal-fire`.
 
 #### Audio-Reactive Music Visualizer
 

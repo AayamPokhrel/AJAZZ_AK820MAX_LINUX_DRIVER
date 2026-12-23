@@ -1,7 +1,8 @@
 use crate::ipc::HardwareCoordinator;
 use crate::theme::*;
 use ajazz_rgb::color::{Color, PaletteColor};
-use ajazz_rgb::effects::{Direction, EffectMode, EffectSettings};
+use ajazz_rgb::effects::{EffectMode, EffectSettings};
+use ajazz_rgb::factory::FactoryPreview;
 use egui::{vec2, Ui};
 use std::str::FromStr;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -9,6 +10,7 @@ use std::time::SystemTime;
 
 pub struct EffectsStudioState {
     pub current_settings: EffectSettings,
+    pub preview: FactoryPreview,
     pub is_custom_color: bool,
     pub hex_input: String,
     pub status_message: Option<(String, bool)>, // (message, is_success)
@@ -26,8 +28,9 @@ impl Default for EffectsStudioState {
 
         Self {
             current_settings: EffectSettings::default(),
+            preview: FactoryPreview::default(),
             is_custom_color: false,
-            hex_input: "#A8C7FA".to_string(),
+            hex_input: Color::WHITE.to_hex(),
             status_message: None,
             pending: None,
             confirm_apply: false,
@@ -89,8 +92,7 @@ const BUILT_IN: &[(EffectMode, &str)] = &[
     (EffectMode::TopBottom, "Waterfall"),
     (EffectMode::Galloping, "Storm"),
     (EffectMode::Rain, "Raindrops"),
-    (EffectMode::RippleLr, "Horizontal ripple"),
-    (EffectMode::RippleUd, "Vertical ripple"),
+    (EffectMode::Ripple, "Ripple"),
     (EffectMode::Cross, "Blossom"),
     (EffectMode::KeyBreathing, "Key reactive"),
     (EffectMode::Starry, "Twinkle"),
@@ -118,11 +120,27 @@ pub fn effect_name(mode: EffectMode) -> &'static str {
         .map_or(mode.name(), |e| e.1)
 }
 
+const FACTORY_SWATCHES: &[(&str, Color)] = &[
+    ("Red", Color::RED),
+    ("Green", Color::GREEN),
+    ("Blue", Color::BLUE),
+    ("Yellow", Color::YELLOW),
+    ("Magenta", Color::MAGENTA),
+    ("Cyan", Color::CYAN),
+    ("White", Color::WHITE),
+];
+
 pub fn swatches(ui: &mut Ui, selected: Option<Color>) -> Option<Color> {
+    color_swatches(ui, selected, QUICK_SWATCHES)
+}
+
+fn color_swatches(ui: &mut Ui, selected: Option<Color>, colors: &[(&str, Color)]) -> Option<Color> {
     let mut result = None;
     let width = ui.available_width() / 7.;
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 72.), egui::Sense::hover());
-    for (i, &(label, c)) in QUICK_SWATCHES.iter().enumerate() {
+    let height = colors.len().div_ceil(7) as f32 * 36.;
+    let (rect, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::hover());
+    for (i, &(label, c)) in colors.iter().enumerate() {
         let center = rect.min
             + vec2(
                 (i % 7) as f32 * width + width / 2.,
@@ -183,14 +201,23 @@ pub fn render_effects_studio(
         if !typing {
             if s.mode != EffectMode::Static {
                 changed |= slider(ui, "Speed", &mut s.speed, 1..=5, 1.);
-                ui.label("Direction");
-                changed |= segment(
+            }
+            if s.mode.needs_factory_stream() {
+                caption(ui, "This effect runs through ak820d in the background.");
+            }
+            if s.mode.is_typing_reactive() {
+                caption(
                     ui,
-                    "direction",
-                    &mut s.direction,
-                    &[(Direction::Left, "Left"), (Direction::Right, "Right")],
+                    "Press a key while this window is focused to preview the effect.",
                 );
             }
+        }
+        if typing {
+            caption(
+                ui,
+                "Typing effects use ak820d, which starts automatically when needed.",
+            );
+        } else if s.mode.supports_solid() {
             divider(ui);
             ui.label("Color");
             if segment(
@@ -201,14 +228,16 @@ pub fn render_effects_studio(
             ) {
                 s.custom_color = state
                     .is_custom_color
-                    .then(|| Color::from_str(&state.hex_input).unwrap_or(QUICK_SWATCHES[0].1));
+                    .then(|| Color::from_str(&state.hex_input).unwrap_or(Color::WHITE));
                 s.palette_color = PaletteColor::Rainbow;
                 changed = true;
             }
             if state.is_custom_color {
-                let mut c = s.custom_color.unwrap_or(QUICK_SWATCHES[0].1);
+                let mut c = s.custom_color.unwrap_or(Color::WHITE);
                 let mut picked = false;
-                if let Some(next) = swatches(ui, Some(c)) {
+                if let Some(next) =
+                    color_swatches(ui, s.hardware_palette().to_color(), FACTORY_SWATCHES)
+                {
                     c = next;
                     picked = true;
                 }
@@ -237,13 +266,14 @@ pub fn render_effects_studio(
                 state.current_settings.custom_color = Some(c);
                 if Color::from_str(&state.hex_input).is_err() {
                     ui.colored_label(ERROR, "Enter a hex color like #4080FF.");
+                } else if PaletteColor::closest(c).to_color() != Some(c) {
+                    let palette = state.current_settings.hardware_palette();
+                    caption(
+                        ui,
+                        &format!("Nearest keyboard preset is {}.", palette.name()),
+                    );
                 }
             }
-        } else {
-            caption(
-                ui,
-                "Typing effects use ak820d, which starts automatically when needed.",
-            );
         }
     }
     ui.add_space(8.);

@@ -44,22 +44,41 @@ fn test_palette_closest_matcher() {
 
 #[test]
 fn test_effect_mode_hardware_id_mappings() {
-    assert_eq!(EffectMode::RippleLr.mode_id(), 1);
-    assert_eq!(EffectMode::Starry.mode_id(), 2);
-    assert_eq!(EffectMode::RippleUd.mode_id(), 3);
-    assert_eq!(EffectMode::Ejection.mode_id(), 4);
-    assert_eq!(EffectMode::Spectrum.mode_id(), 5);
-    assert_eq!(EffectMode::Kaleidoscope.mode_id(), 6);
-    assert_eq!(EffectMode::Static.mode_id(), 7);
-    assert_eq!(EffectMode::Breathing.mode_id(), 8);
-    assert_eq!(EffectMode::Cross.mode_id(), 9);
-    assert_eq!(EffectMode::KeyBreathing.mode_id(), 11);
-    assert_eq!(EffectMode::Scroll.mode_id(), 12);
-    assert_eq!(EffectMode::TopBottom.mode_id(), 15);
-    assert_eq!(EffectMode::Rain.mode_id(), 16);
-    assert_eq!(EffectMode::Windmill.mode_id(), 17);
-    assert_eq!(EffectMode::SineWave.mode_id(), 18);
-    assert_eq!(EffectMode::Galloping.mode_id(), 19);
+    use EffectMode::*;
+    // First column of LedOpt in the AK820 MAX Wired and Thr KB.ini profiles.
+    for (mode, id, solid) in [
+        (Static, 1, true), (Breathing, 2, true), (Spectrum, 3, false),
+        (Ejection, 4, true), (Rain, 5, true), (Kaleidoscope, 6, true),
+        (Ripple, 7, true), (Starry, 8, true), (KeyBreathing, 12, true),
+        (SineWave, 13, true), (Windmill, 15, false),
+        (TopBottom, 16, false), (Cross, 17, false),
+    ] {
+        assert_eq!(mode.mode_id(), id);
+        assert_eq!(EffectMode::from_name(mode.name()), Some(mode));
+        let settings = EffectSettings {
+            mode, brightness: 3, speed: 2, direction: Direction::Left,
+            custom_color: Some(Color::new(0, 245, 15)), ..Default::default()
+        };
+        let palette = if solid { 1 } else { 7 };
+        let mut expected = [0x42; 128];
+        let pkt = bycombo_wired_set_led_packet(Some(&expected), &settings);
+        expected[9] = 0;
+        expected[10] = id;
+        expected[56..58].fill(0xff);
+        let slot = 58 + 2 * usize::from(id - 1);
+        expected[slot..slot + 2].copy_from_slice(&[2, 0x10 | palette]);
+        expected[126..].copy_from_slice(&[0x5a, 0xa5]);
+        assert_eq!(&pkt[8..136], &expected, "{mode:?}");
+        let wireless = bycombo_wireless_lighting_packet(&settings);
+        assert_eq!(&wireless[4..9], &[id, 2, 1, 0, palette]);
+    }
+    for legacy in ["RippleUd", "RippleLr"] {
+        let mode: EffectMode = serde_json::from_value(serde_json::json!(legacy)).unwrap();
+        assert_eq!(mode, Ripple);
+    }
+    for alias in ["ripple-lr", "ripple-ud"] {
+        assert_eq!(EffectMode::from_name(alias), Some(Ripple));
+    }
     assert_eq!(EffectMode::Music.mode_id(), 22);
     assert_eq!(EffectMode::Custom.mode_id(), 24);
     assert_eq!(EffectMode::Off.mode_id(), 0);
@@ -163,9 +182,97 @@ fn test_bycombo_wired_set_led_packet_format() {
     assert_eq!(pkt.len(), 520);
     assert_eq!(pkt[0], 0x06); // Report ID 6
     assert_eq!(pkt[1], 0x04); // cmd = 0x04 (SetLED)
-    assert_eq!(pkt[2], 0x01); // Write
+    assert_eq!(pkt[2], 0); // SetLED subcommand
     assert_eq!(pkt[6], 0x80); // 128 bytes length
-    assert_eq!(pkt[8 + 10], 18); // hw = 18 (SineWave in real hardware firmware)
+    assert_eq!(pkt[8 + 10], 13); // Sine wave
     assert_eq!(pkt[8 + 126], 0x5A); // magic trailer
     assert_eq!(pkt[8 + 127], 0xA5);
+}
+
+#[test]
+fn factory_previews_follow_keyboard_geometry_and_palette() {
+    use ajazz_rgb::{factory::FactoryPreview, find_key_by_name, KEYS};
+    use EffectMode::*;
+    let mut preview = FactoryPreview::default();
+    let frame = |mode, t| {
+        let settings = EffectSettings { mode, ..Default::default() };
+        FactoryPreview::default().frame(&settings, t)
+    };
+    let first = |name| find_key_by_name(name).unwrap().hw_idx;
+    let static_frame = frame(Static, 0.);
+    assert_eq!(static_frame, frame(Static, 1.));
+    assert!(KEYS.iter().all(|k| static_frame[k.hw_idx] != Color::BLACK));
+    let solid = EffectSettings {
+        mode: Static, custom_color: Some(Color::new(245, 18, 0)), ..Default::default()
+    };
+    let red = preview.frame(&solid, 0.);
+    assert!(KEYS.iter().all(|k| red[k.hw_idx] == Color::RED));
+    let spectrum = frame(Spectrum, 1.);
+    assert!(KEYS.iter().all(|k| spectrum[k.hw_idx] == spectrum[first("g")]));
+    let waterfall = frame(TopBottom, 1.);
+    assert_eq!(waterfall[first("a")], waterfall[first("j")]);
+    assert_ne!(waterfall[first("a")], waterfall[first("q")]);
+    let mut seen = Vec::new();
+    for mode in [Spectrum, Breathing, Windmill, SineWave, TopBottom, Galloping,
+                 Rain, Cross, Starry, Kaleidoscope, Scroll] {
+        let a = frame(mode, 0.3);
+        assert!(a.iter().any(|&c| c != Color::BLACK), "{mode:?}");
+        assert_ne!(a, frame(mode, 1.1), "{mode:?}");
+        assert!(!seen.contains(&a), "{mode:?} shares a preview");
+        seen.push(a);
+    }
+}
+
+#[test]
+fn factory_key_effects_have_distinct_triggers_and_decay() {
+    use ajazz_rgb::{factory::FactoryPreview, find_key_by_name};
+    use EffectMode::*;
+    let key = |name| find_key_by_name(name).unwrap();
+    let mut preview = FactoryPreview::default();
+    let dark = [Color::BLACK; TOTAL_LEDS];
+    for mode in [KeyBreathing, Ejection, Ripple] {
+        let settings = EffectSettings { mode, ..Default::default() };
+        assert_eq!(preview.frame(&settings, 0.), dark);
+        preview.press(mode, key("g"), 0.);
+        let f = preview.frame(&settings, 0.08);
+        assert_eq!(f[key("h").hw_idx] != Color::BLACK, mode != KeyBreathing);
+        assert_eq!(f[key("t").hw_idx] != Color::BLACK, mode == Ripple);
+        if mode == KeyBreathing {
+            assert_ne!(f[key("g").hw_idx], Color::BLACK);
+            assert_eq!(f.iter().filter(|&&c| c != Color::BLACK).count(), 1);
+        }
+        assert_eq!(preview.frame(&settings, 2.), dark);
+    }
+}
+
+#[test]
+fn masked_storm_and_scroll_stream_animated_frames_at_every_speed() {
+    use ajazz_rgb::factory::FactoryPreview;
+    for name in ["storm", "scroll"] {
+        let mode = EffectMode::from_name(name).unwrap();
+        assert_eq!(mode.name(), name);
+        assert!(mode.requires_daemon());
+        assert_eq!(mode.mode_id(), EffectMode::Music.mode_id());
+        assert!(!mode.is_typing_reactive());
+        for speed in 1..=5 {
+            let settings = EffectSettings {
+                mode, speed, brightness: 3, custom_color: Some(Color::BLUE),
+                ..Default::default()
+            };
+            let mut preview = FactoryPreview::default();
+            let first = preview.frame(&settings, 0.);
+            let mut keyboard = FactoryPreview::default();
+            assert_ne!(keyboard.frame(&settings, 0.25), first);
+            for t in [0.25, 1.5, 19.75, 119.5] {
+                let frame = keyboard.frame(&settings, t);
+                assert_eq!(frame, preview.frame(&settings, t));
+                assert!(frame.iter().any(|c| c.b > 60));
+                assert!(frame.iter().all(|c| c.r == 0 && c.g == 0 && c.b <= 153));
+                let packet = bycombo_wired_live_music_packet(&frame);
+                assert_eq!(packet[1], 0x08);
+                assert!(packet[8..].iter().any(|&v| v > 0));
+            }
+        }
+    }
+    assert!(!EffectMode::Static.requires_daemon());
 }

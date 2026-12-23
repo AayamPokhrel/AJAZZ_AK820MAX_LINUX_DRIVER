@@ -13,26 +13,26 @@ pub enum Direction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EffectMode {
-    // Hardware modes verified against kb-k600t.xml & OemDrv.exe
-    RippleLr = 1,
-    Starry = 2,
-    RippleUd = 3,
+    // AK820 MAX KB.ini LedOpt hardware column (Wired and Thr).
+    Off = 0,
+    Static = 1,
+    Breathing = 2,
+    Spectrum = 3,
     Ejection = 4,
-    Spectrum = 5,
+    Rain = 5,
     Kaleidoscope = 6,
-    Static = 7,
-    Breathing = 8,
-    Cross = 9,
-    KeyBreathing = 11,
-    Scroll = 12,
-    TopBottom = 15,
-    Rain = 16,
-    Windmill = 17,
-    SineWave = 18,
-    Galloping = 19,
+    #[serde(alias = "RippleLr", alias = "RippleUd")]
+    Ripple = 7,
+    Starry = 8,
+    KeyBreathing = 12,
+    SineWave = 13,
+    Scroll = 14,
+    Windmill = 15,
+    TopBottom = 16,
+    Cross = 17,
+    Galloping = 18,
     Music = 22,
     Custom = 24,
-    Off = 0,
 
     // Software Live Interactive Typing Modes (v1.2.0)
     TypingSplash = 101,
@@ -50,75 +50,35 @@ pub enum EffectMode {
 }
 
 impl EffectMode {
-    /// Return the exact hardware effect ID expected by the keyboard firmware (kb-k600t.xml)
     pub fn mode_id(self) -> u8 {
         match self {
-            Self::RippleLr => 1,
-            Self::Starry => 2,
-            Self::RippleUd => 3,
-            Self::Ejection => 4,
-            Self::Spectrum => 5,
-            Self::Kaleidoscope => 6,
-            Self::Static => 7,
-            Self::Breathing => 8,
-            Self::Cross => 9,
-            Self::KeyBreathing => 11,
-            Self::Scroll => 12,
-            Self::TopBottom => 15,
-            Self::Rain => 16,
-            Self::Windmill => 17,
-            Self::SineWave => 18,
-            Self::Galloping => 19,
-            Self::Music => 22,
-            Self::Custom => 24,
-            Self::Off => 0,
-
-            // Live software interactive typing modes use hardware live stream mode (22)
-            Self::TypingSplash
-            | Self::TypingRoulette
-            | Self::TypingShockwave
-            | Self::TypingHeatmap
-            | Self::TypingMatrix
-            | Self::TypingLaser
-            | Self::TypingSparks
-            | Self::TypingAurora => 22,
-
+            mode if mode.requires_daemon() => Self::Music as u8,
             Self::NeonStream => 5,
+            _ => self as u8,
         }
     }
 
     pub fn is_typing_reactive(self) -> bool {
-        matches!(
-            self,
-            Self::TypingSplash
-                | Self::TypingRoulette
-                | Self::TypingShockwave
-                | Self::TypingHeatmap
-                | Self::TypingMatrix
-                | Self::TypingLaser
-                | Self::TypingSparks
-                | Self::TypingAurora
-                | Self::RippleLr
-                | Self::RippleUd
-                | Self::Ejection
-                | Self::Cross
-                | Self::KeyBreathing
-        )
+        self.to_typing_mode().is_some()
+            || matches!(self, Self::Ripple | Self::Ejection | Self::KeyBreathing)
+    }
+
+    pub fn supports_solid(self) -> bool {
+        !matches!(self, Self::Spectrum | Self::Windmill | Self::TopBottom | Self::Cross | Self::Off)
+    }
+
+    /// Wired and Thr KB.ini LedMask 0x22100 hides slots 14 and 18.
+    /// The keyboard accepts those IDs but does not animate them.
+    pub fn needs_factory_stream(self) -> bool {
+        matches!(self, Self::Scroll | Self::Galloping)
+    }
+
+    pub fn requires_daemon(self) -> bool {
+        self.needs_factory_stream() || self.to_typing_mode().is_some()
     }
 
     pub fn is_software_stream(self) -> bool {
-        matches!(
-            self,
-            Self::TypingSplash
-                | Self::TypingRoulette
-                | Self::TypingShockwave
-                | Self::TypingHeatmap
-                | Self::TypingMatrix
-                | Self::TypingLaser
-                | Self::TypingSparks
-                | Self::TypingAurora
-                | Self::Custom
-        )
+        self.requires_daemon() || self == Self::Custom
     }
 
     pub fn to_typing_mode(self) -> Option<TypingMode> {
@@ -147,8 +107,7 @@ impl EffectMode {
             "topbottom" | "waterfall" | "colorfulwaterfall" => Some(Self::TopBottom),
             "galloping" | "storm" | "rotatingstorm" => Some(Self::Galloping),
             "rain" | "raindrops" => Some(Self::Rain),
-            "ripple" | "ripplelr" | "ripples" | "ripplesshining" => Some(Self::RippleLr),
-            "rippleud" => Some(Self::RippleUd),
+            "ripple" | "ripplelr" | "rippleud" | "ripples" | "ripplesshining" => Some(Self::Ripple),
             "cross" | "blossom" | "blossoming" => Some(Self::Cross),
             "keybreathing" | "reactive" | "reaction" => Some(Self::KeyBreathing),
             "starry" | "stars" | "starstwinkle" => Some(Self::Starry),
@@ -173,9 +132,8 @@ impl EffectMode {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::RippleLr => "ripple-lr",
+            Self::Ripple => "ripple",
             Self::Starry => "starry",
-            Self::RippleUd => "ripple-ud",
             Self::Ejection => "ejection",
             Self::Spectrum => "spectrum",
             Self::Kaleidoscope => "kaleidoscope",
@@ -216,6 +174,17 @@ pub struct EffectSettings {
     pub direction: Direction,
     pub palette_color: PaletteColor,
     pub custom_color: Option<Color>,
+}
+
+impl EffectSettings {
+    /// The built-in animations select one of seven stored colors or rainbow.
+    pub fn hardware_palette(&self) -> PaletteColor {
+        if self.mode.supports_solid() {
+            self.custom_color.map(PaletteColor::closest).unwrap_or(self.palette_color)
+        } else {
+            PaletteColor::Rainbow
+        }
+    }
 }
 
 impl Default for EffectSettings {
@@ -274,82 +243,7 @@ impl FrameRenderer {
             return frame;
         }
 
-        match mode {
-            EffectMode::Static => {
-                let c = color.unwrap_or(Color::WHITE).scale(bri);
-                for key in KEYS {
-                    if key.hw_idx < TOTAL_LEDS {
-                        frame[key.hw_idx] = c;
-                    }
-                }
-            }
-            EffectMode::Breathing => {
-                let cycle = (t * 1.5).sin() * 0.5 + 0.5;
-                let c = color.unwrap_or(Color::from_hsv(t * 0.1, 1.0, 1.0)).scale(cycle * bri);
-                for key in KEYS {
-                    if key.hw_idx < TOTAL_LEDS {
-                        frame[key.hw_idx] = c;
-                    }
-                }
-            }
-            EffectMode::Spectrum | EffectMode::NeonStream => {
-                for key in KEYS {
-                    if key.hw_idx < TOTAL_LEDS {
-                        let hue = t * 0.2 + (key.col as f32) * 0.05;
-                        frame[key.hw_idx] = color.map_or_else(|| Color::from_hsv(hue, 1.0, bri), |c| c.scale(bri));
-                    }
-                }
-            }
-            EffectMode::SineWave => {
-                for key in KEYS {
-                    if key.hw_idx < TOTAL_LEDS {
-                        let offset = (key.rect.center_x() / 600.0) * std::f32::consts::PI * 2.0;
-                        let wave = ((t * 3.0 + offset).sin() * 0.5 + 0.5) * bri;
-                        frame[key.hw_idx] = color.unwrap_or_else(|| Color::from_hsv(t * 0.1 + offset * 0.2, 1.0, 1.0)).scale(wave);
-                    }
-                }
-            }
-            EffectMode::RippleLr => {
-                for key in KEYS {
-                    if key.hw_idx < TOTAL_LEDS {
-                        let dist = (key.rect.center_x() - 300.0).abs();
-                        let wave = ((dist * 0.04 - t * 4.0).sin() * 0.5 + 0.5) * bri;
-                        frame[key.hw_idx] = color.unwrap_or(Color::CYAN).scale(wave);
-                    }
-                }
-            }
-            EffectMode::RippleUd => {
-                for key in KEYS {
-                    if key.hw_idx < TOTAL_LEDS {
-                        let dist = (key.rect.center_y() - 120.0).abs();
-                        let wave = ((dist * 0.05 - t * 4.0).sin() * 0.5 + 0.5) * bri;
-                        frame[key.hw_idx] = color.unwrap_or(Color::MAGENTA).scale(wave);
-                    }
-                }
-            }
-            EffectMode::Starry => {
-                for key in KEYS {
-                    if key.hw_idx < TOTAL_LEDS {
-                        let pseudo_rand = ((key.hw_idx as f32 * 13.37 + t * 2.0).sin() * 0.5 + 0.5).powf(4.0) * bri;
-                        frame[key.hw_idx] = color.unwrap_or(Color::WHITE).scale(pseudo_rand);
-                    }
-                }
-            }
-            EffectMode::Off => {
-                // Already all black
-            }
-            _ => {
-                // Vibrant wave fallback
-                for key in KEYS {
-                    if key.hw_idx < TOTAL_LEDS {
-                        let u = key.rect.center_x() / 600.0;
-                        frame[key.hw_idx] = color.map_or_else(|| Color::from_hsv(t * 0.2 + u, 1.0, bri), |c| c.scale(bri));
-                    }
-                }
-            }
-        }
-
-        frame
+        crate::factory::render(mode, t, color, bri)
     }
 
     /// Forward a user key press from the GUI to the preview engine

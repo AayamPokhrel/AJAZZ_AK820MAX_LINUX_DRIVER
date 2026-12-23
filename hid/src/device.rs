@@ -180,6 +180,9 @@ impl AjazzDevice {
     }
 
     pub fn set_lighting(&self, settings: &EffectSettings) -> Result<(), DeviceError> {
+        if settings.mode.needs_factory_stream() {
+            return Err(DeviceError::Protocol("This effect needs live frames from ak820d".into()));
+        }
         let mut t = self.transport.lock().unwrap();
         match self.device_info.protocol {
             ProtocolVariant::ShinetekEvision => {
@@ -193,21 +196,22 @@ impl AjazzDevice {
                 std::thread::sleep(Duration::from_millis(15));
             }
             ProtocolVariant::ByComboWired => {
-                // 1. Fetch current 128-byte LED block
+                // A stale live frame is not an LED configuration. Never replace the
+                // other modes and device options with zeroes on a failed read.
                 let get_req = bycombo_wired_get_led_request();
-                let mut current_buf = vec![0u8; 520];
-                if t.send_feature(&get_req).is_ok() {
+                let mut current = [0u8; 520];
+                for _ in 0..3 {
+                    t.send_feature(&get_req)?;
                     std::thread::sleep(Duration::from_millis(20));
-                    let _ = t.get_feature(0x06, &mut current_buf);
+                    t.get_feature(0x06, &mut current)?;
+                    if current[..8] == get_req[..8] {
+                        break;
+                    }
                 }
-
-                // 2. Build 1:1 vendor SetLED packet (520 bytes)
-                let payload_slice = if current_buf.len() >= 136 && current_buf[1] == 0x84 {
-                    Some(&current_buf[8..8 + 128])
-                } else {
-                    None
-                };
-                let pkt = bycombo_wired_set_led_packet(payload_slice, settings);
+                if current[..8] != get_req[..8] {
+                    return Err(DeviceError::Protocol("Invalid GetLED response".into()));
+                }
+                let pkt = bycombo_wired_set_led_packet(Some(&current[8..136]), settings);
                 t.send_feature(&pkt)?;
                 std::thread::sleep(Duration::from_millis(20));
             }

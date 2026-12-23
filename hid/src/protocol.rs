@@ -1,5 +1,5 @@
 use ajazz_rgb::color::{Color, PaletteColor};
-use ajazz_rgb::effects::{Direction, EffectMode, EffectSettings};
+use ajazz_rgb::effects::{EffectMode, EffectSettings};
 use ajazz_rgb::layout::TOTAL_LEDS;
 use serde::{Deserialize, Serialize};
 
@@ -183,7 +183,7 @@ pub fn parse_bycombo_status(feature_buf: &[u8]) -> Option<DeviceStatus> {
     })
 }
 
-/// Convert high-level EffectMode to BY-COMBO / Shinetek hardware mode ID matching kb-k600t.xml & KB.ini
+/// AK820 MAX LedOpt hardware ID, distinct from the vendor GUI animation index.
 pub fn bycombo_hw_mode(mode: EffectMode) -> u8 {
     mode.mode_id()
 }
@@ -204,13 +204,14 @@ pub fn bycombo_wired_get_led_request() -> Vec<u8> {
 }
 
 /// Build full Report ID 6 SetLED packet (520 bytes) for BY-COMBO Wired mode
-/// 1:1 vendor implementation from CDevG5KB::AccessData & CDevG5KB::SetLED
+/// Preserve the other modes and device settings from GetLED.
 pub fn bycombo_wired_set_led_packet(current_led_128: Option<&[u8]>, settings: &EffectSettings) -> Vec<u8> {
     let mut pkt = vec![0u8; 520];
     // 8-byte CDevG5KB::AccessData header:
     pkt[0] = 0x06; // Report ID 6
     pkt[1] = 0x04; // cmd = 4 (SetLED)
-    pkt[2] = 0x01; // nOper = 1 (Write)
+    // SetLED passes zero as the subcommand. Keep the existing live-mode header.
+    pkt[2] = u8::from(settings.mode.is_software_stream() || settings.mode == EffectMode::Music);
     pkt[3] = 0x00;
     pkt[4] = 0x01; // total_chunks = 1
     pkt[5] = 0x00; // chunk_index = 0
@@ -229,23 +230,18 @@ pub fn bycombo_wired_set_led_packet(current_led_128: Option<&[u8]>, settings: &E
 
     let bri = (settings.brightness.clamp(1, 5) - 1) & 0x0F;
     let spd = (settings.speed.clamp(1, 5) - 1) & 0x0F;
-    let dir = if settings.direction == Direction::Left { 0x80 } else { 0x00 };
-    let effective_palette = if let Some(custom) = settings.custom_color {
-        PaletteColor::closest(custom)
-    } else {
-        settings.palette_color
-    };
-    let col = bycombo_palette_color(effective_palette);
-
-    pkt[8 + 1] = spd;
-    pkt[8 + 2] = bri;
-
-    if hw_id >= 1 && hw_id <= 20 {
-        let off = 8 + 0x3a + ((hw_id - 1) as usize) * 2;
-        if off + 1 < pkt.len() {
-            pkt[off] = dir | bri;
-            pkt[off + 1] = (spd << 4) | (col & 0x0F);
+    if hw_id <= 18 {
+        // OemDrv (FW 24) updates only the mode and the per-effect table.
+        // All AK820 MAX LedOpt entries disable the direction field.
+        pkt[8 + 0x38..8 + 0x3a].fill(0xff);
+        if hw_id != 0 {
+            let off = 8 + 0x3a + usize::from(hw_id - 1) * 2;
+            pkt[off] = bri;
+            pkt[off + 1] = (spd << 4) | bycombo_palette_color(settings.hardware_palette());
         }
+    } else {
+        pkt[8 + 1] = spd;
+        pkt[8 + 2] = bri;
     }
 
     // Magic trailer verified from hardware and decompilation
@@ -260,8 +256,8 @@ pub fn bycombo_wireless_lighting_packet(settings: &EffectSettings) -> Vec<u8> {
     let hw_mode = bycombo_hw_mode(settings.mode);
     let bri_byte = settings.brightness.clamp(1, 5) - 1;
     let speed_byte = settings.speed.clamp(1, 5) - 1;
-    let dir_byte = settings.direction as u8;
-    let col_byte = bycombo_palette_color(settings.palette_color);
+    let dir_byte = 0; // Neither AK820 MAX profile exposes direction.
+    let col_byte = bycombo_palette_color(settings.hardware_palette());
 
     build_bycombo_packet(
         BYCOMBO_REPORT_ID_OUT,

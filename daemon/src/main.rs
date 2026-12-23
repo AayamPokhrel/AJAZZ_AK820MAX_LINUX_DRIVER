@@ -285,7 +285,38 @@ struct MusicFrame {
     beat: bool,
 }
 
+// Keep the USB live mode open across slider changes and Storm/Scroll switches.
+// Dropping the sender wakes the renderer and joins it before any other mode writes.
+struct FactoryStream {
+    settings: std::sync::mpsc::Sender<EffectSettings>,
+    worker: std::thread::JoinHandle<()>,
+}
+
+impl FactoryStream {
+    fn start(dev: Arc<AjazzDevice>, mut settings: EffectSettings) -> anyhow::Result<Self> {
+        use ajazz_rgb::factory::{stream_clock, FactoryPreview};
+        let mut renderer = FactoryPreview::default();
+        dev.enter_live_music_mode()?;
+        dev.send_live_frame(&renderer.frame(&settings, stream_clock()))?;
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || loop {
+            match rx.recv_timeout(Duration::from_millis(16)) {
+                Ok(next) => settings = rx.try_iter().last().unwrap_or(next),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            if let Err(e) = dev.send_live_frame(&renderer.frame(&settings, stream_clock())) {
+                warn!("Stopped {} lighting stream: {e}", settings.mode.name());
+                break;
+            }
+        });
+        Ok(Self { settings: tx, worker })
+    }
+}
+
 struct DaemonState {
+    factory_stream: Option<FactoryStream>,
     music_frame: Arc<parking_lot::RwLock<Option<MusicFrame>>>,
     device: Option<Arc<AjazzDevice>>,
     preferred_mode: Option<HardwareConnection>,
@@ -328,6 +359,7 @@ impl DaemonState {
 
         Self {
             device: None,
+            factory_stream: None,
             preferred_mode,
             devnode_override: None,
             music_active: Arc::new(AtomicBool::new(false)),
@@ -424,7 +456,15 @@ impl DaemonState {
         }
     }
 
+    fn stop_factory_stream(&mut self) {
+        if let Some(stream) = self.factory_stream.take() {
+            drop(stream.settings);
+            let _ = stream.worker.join();
+        }
+    }
+
     fn stop_all_streaming(&mut self) {
+        self.stop_factory_stream();
         self.stop_music();
         self.stop_custom();
         self.stop_typing();
@@ -433,6 +473,17 @@ impl DaemonState {
     fn apply_effect(&mut self, settings: &EffectSettings) -> anyhow::Result<()> {
         if let Some(mode) = settings.mode.to_typing_mode() {
             return self.start_typing_stream(mode, settings.brightness);
+        }
+        if settings.mode.needs_factory_stream() {
+            if let Some(stream) = &self.factory_stream {
+                if stream.settings.send(settings.clone()).is_ok() {
+                    return Ok(());
+                }
+            }
+            self.stop_all_streaming();
+            let dev = self.ensure_device()?;
+            self.factory_stream = Some(FactoryStream::start(dev, settings.clone())?);
+            return Ok(());
         }
         self.stop_all_streaming();
         self.ensure_device()?.set_lighting(settings)?;
@@ -600,6 +651,7 @@ impl DaemonState {
         if self.custom_active.load(Ordering::SeqCst) {
             return;
         }
+        self.stop_factory_stream();
         self.stop_music();
         self.stop_typing();
 
@@ -881,6 +933,7 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
             if st.music_active.load(Ordering::SeqCst)
                 || st.custom_active.load(Ordering::SeqCst)
                 || st.typing_active.load(Ordering::SeqCst)
+                || st.factory_stream.as_ref().is_some_and(|stream| !stream.worker.is_finished())
             {
                 let cached = DeviceStatus {
                     battery_percentage: Some(100),
@@ -913,13 +966,14 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
 
         DaemonRequest::SetMode { mode, device } => {
             // The render thread owns the previous device handle.
-            let resume_typing = st.typing_active.load(Ordering::SeqCst);
+            let resume_effect = st.typing_active.load(Ordering::SeqCst) || st.factory_stream.is_some();
+            st.stop_factory_stream();
             st.stop_typing();
             st.set_mode_preference(&mode, device);
-            if resume_typing {
+            if resume_effect {
                 if let Err(e) = st.restore_lighting() {
                     return DaemonResponse::Error {
-                        message: format!("Failed to resume typing effects: {e}"),
+                        message: format!("Failed to resume lighting: {e}"),
                     };
                 }
             }
@@ -996,6 +1050,9 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
             DaemonResponse::Ok {
                 message: match effect_mode.to_typing_mode() {
                     Some(mode) => format!("Activated interactive typing effect: {}", mode.name()),
+                    None if effect_mode.needs_factory_stream() => {
+                        format!("Streaming {} lighting", effect_mode.name())
+                    }
                     None => format!("Set hardware effect to {:?}", effect_mode),
                 },
             }

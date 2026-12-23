@@ -75,7 +75,7 @@ All 520-byte Feature Reports use the following header:
 ```
 Offset 0: 0x06 (HID Report ID)
 Offset 1: cmd (e.g. 0x04 SetLED, 0x84 GetLED, 0x0A SetLedRgbTab, 0x8A GetLedRgbTab, 0x03 SetCfg, 0x83 GetCfg)
-Offset 2: nOper (0x01 = Write, 0x02 = Read)
+Offset 2: command-specific subcommand (0x00 for factory GetLED and SetLED)
 Offset 3: 0x00
 Offset 4: total_chunks ((len + 511) / 512, normally 0x01)
 Offset 5: chunk_index (0x00)
@@ -87,40 +87,48 @@ Offset 8+chunk_len..520: 0x00 padding
 
 #### Lighting Effects (cmd = 0x04 SetLED / 0x84 GetLED, 128 bytes payload)
 ```
-payload[1]: Speed (0..4, where 0=slowest, 4=fastest)
-payload[2]: Brightness (0..4, where 0=dimmest, 4=brightest)
-payload[9]: 0x00
-payload[10]: Hardware Effect ID (1..21, 0 = Off)
-  1: Static
-  2: Breathing
-  3: Sine Wave
-  4: Spectrum (Rainbow Flow)
-  5: Ripple L-R
-  6: Ripple U-D
-  7: Starry
-  8: Ejection
-  9: Kaleidoscope
-  10: Cross
-  11: Reactive (Key Breathing)
-  12: Scroll
-  13: Top-Bottom
-  14: Rain
-  15: Windmill
-  16: Galloping
-  17: Music
-  18: Screen
-  21: Custom / Matrix Mode
+payload[9]: 0x00 for built-in effects
+payload[10]: Hardware effect ID
   0: Off
+  1: Static (Fixed on)
+  2: Breathing (Respire)
+  3: Spectrum (Rainbow)
+  4: Flash away
+  5: Raindrops
+  6: Kaleidoscope (Rainbow wheel)
+  7: Ripple (Ripples shining)
+  8: Twinkle (Stars twinkle)
+  12: Key reactive (Reaction)
+  13: Sine wave
+  14: Retinue scanning (masked, do not select)
+  15: Windmill
+  16: Waterfall
+  17: Blossom
+  18: Rotating storm (masked, do not select)
+payload[56..58]: FF FF
 
-Per-effect configuration table at 0x3a + (hw_id - 1) * 2:
-  byte 0: (direction << 7) | brightness  (direction: 0 = Right, 0x80 = Left)
-  byte 1: (speed << 4) | (palette_color_index & 0x0F)
-          (0 = Red, 1 = Orange, 2 = Yellow, 3 = Green, 4 = Cyan, 5 = Blue, 6 = Purple, 7 = Rainbow)
+Per-effect configuration at 0x3a + (hw_id - 1) * 2, except Off:
+  byte 0: brightness (0..4)
+  byte 1: (speed << 4) | palette_index
+          speed 0..4, unused for Static
+          0 red, 1 green, 2 blue, 3 yellow, 4 magenta, 5 cyan, 6 white, 7 rainbow
 
 Magic trailer:
   payload[126]: 0x5A
   payload[127]: 0xA5
 ```
+
+For the AK820 MAX, use the first column of each `LedOpt` in the Wired and Thr `KB.ini` profiles.
+The second column selects the vendor preview. The label comes from the corresponding
+`tc_kb_led` entry in `Text/en/text.xml`. The FW 24 configuration builder at `0x0048ce20`
+in the supplied OemDrv.exe updates per-effect settings in the existing GetLED block.
+Both profiles set `LedMask=0x22100`. OemDrv.exe at `0x0042d5c0` skips entries when
+bit `index - 1` is set, excluding slots 9, 14 and 18. The keyboard can echo these
+IDs without lighting the LEDs. For Scroll and Storm, ak820d sends live RGB frames
+using mode 22 and the same animation clock as the preview.
+
+Both profiles disable direction. Spectrum, Windmill, Waterfall and Blossom
+also disable solid colors. Both legacy ripple names select the same key-triggered effect.
 
 #### Live Music Frame Streaming (cmd = 0x08 SendMusicData, 378 bytes payload)
 Reconstructed directly from `OemDrv.exe` `CDevG5KB::SendMusicData` (`0x0048bda0`) and `CDevG5KB::AccessData` (`0x0048abe0`):

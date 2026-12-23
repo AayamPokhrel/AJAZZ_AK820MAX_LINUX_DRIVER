@@ -1,5 +1,6 @@
 pub mod color;
 pub mod effects;
+pub mod factory;
 pub mod layout;
 pub mod storage;
 pub mod typing;

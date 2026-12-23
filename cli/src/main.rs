@@ -240,9 +240,9 @@ async fn main() -> anyhow::Result<()> {
         } => {
             let effect_mode = EffectMode::from_name(&mode)
                 .ok_or_else(|| anyhow::anyhow!("Unknown effect mode '{}'", mode))?;
-            let typing = effect_mode.to_typing_mode().is_some();
-            // Typing needs a live stream even when a specific device was selected.
-            if dev_override.is_none() || typing {
+            let streamed = effect_mode.requires_daemon();
+            // Streamed animations need ak820d even when a device was selected.
+            if dev_override.is_none() || streamed {
                 if let Ok(resp) = try_daemon_request(DaemonRequest::SetEffect {
                     mode: mode.clone(),
                     brightness,
@@ -258,7 +258,7 @@ async fn main() -> anyhow::Result<()> {
                             return Ok(());
                         }
                         DaemonResponse::Error { message } => {
-                            if typing {
+                            if streamed {
                                 anyhow::bail!("{}", message);
                             }
                             eprintln!("{} {}", "Daemon error:".red().bold(), message);
@@ -268,8 +268,8 @@ async fn main() -> anyhow::Result<()> {
                 }
             }
 
-            if typing {
-                anyhow::bail!("Typing effects require ak820d. Start it and retry.");
+            if streamed {
+                anyhow::bail!("This effect requires ak820d. Start it and retry.");
             }
 
             // Direct fallback for firmware effects
