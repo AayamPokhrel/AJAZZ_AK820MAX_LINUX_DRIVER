@@ -69,6 +69,11 @@ const STYLES: &[(VisualizerStyle, &str)] = &[
     (VisualizerStyle::Wave, "Ripple wave"),
     (VisualizerStyle::Matrix, "Matrix rain"),
     (VisualizerStyle::Passion, "Energy burst"),
+    (VisualizerStyle::Snow, "Snow flurry"),
+    (VisualizerStyle::Voice, "Voice field"),
+    (VisualizerStyle::Stream, "Flowing stream"),
+    (VisualizerStyle::Pearls, "Bouncing pearls"),
+    (VisualizerStyle::Mountains, "Mountain peaks"),
 ];
 pub fn style_name(style: VisualizerStyle) -> &'static str {
     STYLES.iter().find(|e| e.0 == style).unwrap().1
@@ -218,9 +223,9 @@ pub fn render_music_studio(
         }
         ColorMode::CustomGradient { base, peak } => {
             ui.horizontal(|ui| {
-                ui.label("Base");
+                ui.label(tr("Base"));
                 color_well(ui, base);
-                ui.label("Peak");
+                ui.label(tr("Peak"));
                 color_well(ui, peak);
             });
             s.custom_tint = Some(*base);
@@ -233,7 +238,7 @@ pub fn render_music_studio(
         slider(ui, "Noise gate", &mut s.noise_gate, 0.0..=0.4, 0.01);
         slider(ui, "Decay speed", &mut s.decay_speed, 1.0..=6., 0.1);
         toggle(ui, "Hold peaks", &mut s.peak_hold);
-        ui.label("Frame rate");
+        ui.label(tr("Frame rate"));
         segment(ui, "fps", &mut s.fps, &[(30, "30"), (60, "60"), (90, "90")]);
     });
     let src = match &s.audio_source {

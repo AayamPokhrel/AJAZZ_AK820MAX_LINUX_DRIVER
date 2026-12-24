@@ -24,6 +24,7 @@ pub enum EffectMode {
     #[serde(alias = "RippleLr", alias = "RippleUd")]
     Ripple = 7,
     Starry = 8,
+    RetroSnake = 10,
     KeyBreathing = 12,
     SineWave = 13,
     Scroll = 14,
@@ -53,7 +54,7 @@ impl EffectMode {
     pub fn mode_id(self) -> u8 {
         match self {
             mode if mode.requires_daemon() => Self::Music as u8,
-            Self::NeonStream => 5,
+            Self::NeonStream => 11,
             _ => self as u8,
         }
     }
@@ -103,6 +104,7 @@ impl EffectMode {
             "custom" | "perkey" | "selfdefine" => Some(Self::Custom),
             "windmill" | "rotatingwindmill" => Some(Self::Windmill),
             "wave" | "sinewave" | "sine" => Some(Self::SineWave),
+            "snake" | "retrosnake" => Some(Self::RetroSnake),
             "screen" | "neon" | "dazzle" | "neonstream" => Some(Self::NeonStream),
             "topbottom" | "waterfall" | "colorfulwaterfall" => Some(Self::TopBottom),
             "galloping" | "storm" | "rotatingstorm" => Some(Self::Galloping),
@@ -151,6 +153,7 @@ impl EffectMode {
             Self::Custom => "custom",
             Self::Off => "off",
             Self::NeonStream => "neon",
+            Self::RetroSnake => "retro-snake",
 
             Self::TypingSplash => "typing-splash",
             Self::TypingRoulette => "typing-roulette",

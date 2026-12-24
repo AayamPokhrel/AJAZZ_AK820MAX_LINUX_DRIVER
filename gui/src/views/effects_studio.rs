@@ -98,6 +98,8 @@ const BUILT_IN: &[(EffectMode, &str)] = &[
     (EffectMode::Starry, "Twinkle"),
     (EffectMode::Ejection, "Flash away"),
     (EffectMode::Kaleidoscope, "Kaleidoscope"),
+    (EffectMode::RetroSnake, "Retro snake"),
+    (EffectMode::NeonStream, "Neon stream"),
     (EffectMode::Scroll, "Scroll"),
     (EffectMode::Off, "Off"),
 ];
@@ -132,6 +134,59 @@ const FACTORY_SWATCHES: &[(&str, Color)] = &[
 
 pub fn swatches(ui: &mut Ui, selected: Option<Color>) -> Option<Color> {
     color_swatches(ui, selected, QUICK_SWATCHES)
+}
+
+/// User swatches are shared between Lighting and Paint, separate from firmware presets.
+pub fn saved_swatches(ui: &mut Ui, color: Color) -> Option<Color> {
+    let path = ajazz_rgb::PersistentConfig::config_path()?.with_file_name("colors.json");
+    let id = egui::Id::new("saved-colors");
+    let mut colors = ui
+        .data(|data| data.get_temp::<Vec<Color>>(id))
+        .unwrap_or_else(|| {
+            let mut list: Vec<Color> = std::fs::read(&path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default();
+            list.truncate(35);
+            ui.data_mut(|data| data.insert_temp(id, list.clone()));
+            list
+        });
+    let selected = ui.push_id(id, |ui| {
+        let mut changed = false;
+        ui.horizontal_wrapped(|ui| {
+            if colors.contains(&color) {
+                if ui.small_button(tr("Remove saved color")).clicked() {
+                    colors.retain(|&c| c != color);
+                    changed = true;
+                }
+            } else if ui
+                .add_enabled(
+                    colors.len() < 35,
+                    egui::Button::new(tr("Save color")).small(),
+                )
+                .clicked()
+            {
+                colors.push(color);
+                changed = true;
+            }
+        });
+        if changed {
+            let result = std::fs::create_dir_all(path.parent().unwrap())
+                .and_then(|_| std::fs::write(&path, serde_json::to_vec_pretty(&colors)?));
+            if result.is_ok() {
+                ui.data_mut(|data| data.insert_temp(id, colors.clone()));
+            } else {
+                ui.colored_label(ERROR, "Could not save colors.");
+            }
+        }
+        if colors.is_empty() {
+            return None;
+        }
+        let labels: Vec<_> = colors.iter().map(|c| c.to_hex()).collect();
+        let items: Vec<_> = labels.iter().map(String::as_str).zip(colors).collect();
+        color_swatches(ui, Some(color), &items)
+    });
+    selected.inner
 }
 
 fn color_swatches(ui: &mut Ui, selected: Option<Color>, colors: &[(&str, Color)]) -> Option<Color> {
@@ -219,7 +274,7 @@ pub fn render_effects_studio(
             );
         } else if s.mode.supports_solid() {
             divider(ui);
-            ui.label("Color");
+            ui.label(tr("Color"));
             if segment(
                 ui,
                 "color_mode",
@@ -254,11 +309,15 @@ pub fn render_effects_studio(
                             changed = true;
                         }
                     }
-                    if ui.button("Random").clicked() {
+                    if ui.button(tr("Random")).clicked() {
                         c = state.random_color();
                         picked = true;
                     }
                 });
+                if let Some(saved) = saved_swatches(ui, c) {
+                    c = saved;
+                    picked = true;
+                }
                 if picked {
                     state.hex_input = c.to_hex();
                     changed = true;

@@ -29,6 +29,23 @@ pub fn setup_fonts(ctx: &Context) {
         egui::FontFamily::Name("semibold".into()),
         vec!["semibold".into(), "noto".into()],
     );
+    for file in [
+        "C:/Windows/Fonts/msyh.ttc",
+        "C:/Windows/Fonts/simsun.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+    ] {
+        if let Ok(bytes) = std::fs::read(file) {
+            fonts
+                .font_data
+                .insert("cjk".into(), egui::FontData::from_owned(bytes));
+            for family in fonts.families.values_mut() {
+                family.push("cjk".into());
+            }
+            break;
+        }
+    }
     ctx.set_fonts(fonts);
     let mut style = (*ctx.style()).clone();
     let v = &mut style.visuals;
@@ -121,11 +138,12 @@ pub fn semibold(size: f32) -> FontId {
 }
 
 pub fn title(ui: &mut Ui, label: &str) {
+    let label = tr(label);
     ui.label(RichText::new(label).font(semibold(21.)));
     ui.add_space(4.);
 }
 pub fn caption(ui: &mut Ui, label: impl Into<String>) {
-    ui.label(RichText::new(label).color(MUTED).size(13.));
+    ui.label(RichText::new(tr(&label.into())).color(MUTED).size(13.));
 }
 pub fn divider(ui: &mut Ui) {
     ui.add_space(4.);
@@ -133,6 +151,7 @@ pub fn divider(ui: &mut Ui) {
     ui.add_space(4.);
 }
 pub fn action(ui: &mut Ui, label: &str, primary: bool) -> bool {
+    let label = tr(label);
     let mut button =
         egui::Button::new(RichText::new(label).font(semibold(14.)).color(if primary {
             BACK
@@ -202,7 +221,7 @@ pub fn segment<T: Copy + PartialEq>(
         p.text(
             area.center(),
             egui::Align2::CENTER_CENTER,
-            name,
+            tr(name),
             if v == *value {
                 semibold(if tab { 14. } else { 13. })
             } else {
@@ -222,6 +241,7 @@ pub fn segment<T: Copy + PartialEq>(
 }
 
 pub fn toggle(ui: &mut Ui, label: &str, on: &mut bool) -> bool {
+    let label = tr(label);
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 30.), Sense::click());
     if response.clicked() {
         *on = !*on;
@@ -262,15 +282,17 @@ pub fn picker<T: Clone + PartialEq>(
         .find(|(v, _)| v == current)
         .map_or("Custom", |e| e.1);
     let mut changed = false;
-    let label_id = ui.label(label).id;
+    let label_id = ui.label(tr(label)).id;
     ui.add_space(-4.);
     egui::ComboBox::from_id_salt(label)
         .width(ui.available_width())
-        .selected_text(selected)
+        .selected_text(tr(selected))
         .show_ui(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.;
             for (val, name) in entries {
-                changed |= ui.selectable_value(current, val.clone(), *name).changed();
+                changed |= ui
+                    .selectable_value(current, val.clone(), tr(name))
+                    .changed();
             }
         })
         .response
@@ -287,7 +309,7 @@ pub fn slider<T: egui::emath::Numeric>(
 ) -> bool {
     let heading = ui
         .horizontal(|ui| {
-            let r = ui.label(label);
+            let r = ui.label(tr(label));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let s = if step >= 1. {
                     format!("{:.0}", value.to_f64())
@@ -427,5 +449,231 @@ mod tests {
         }
         assert_eq!(choice, 1);
         assert_eq!(value, 5);
+    }
+}
+
+static CHINESE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_chinese(enabled: bool) {
+    CHINESE.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn tr(s: &str) -> &str {
+    if !CHINESE.load(std::sync::atomic::Ordering::Relaxed) {
+        return s;
+    }
+    match s {
+        "Lighting" => "灯光",
+        "Audio" => "音频",
+        "Paint" => "绘制",
+        "Keys" => "按键",
+        "Device" => "设备",
+        "Keyboard" => "键盘",
+        "Device path" => "设备路径",
+        "Built-in" => "内置",
+        "Typing" => "打字",
+        "Effect" => "灯效",
+        "Static" => "常亮",
+        "Breathing" => "呼吸",
+        "Spectrum" => "幻彩",
+        "Windmill" => "风车",
+        "Sine wave" => "正弦波",
+        "Waterfall" => "瀑布",
+        "Storm" => "风暴",
+        "Raindrops" => "雨滴",
+        "Ripple" => "涟漪",
+        "Blossom" => "绽放",
+        "Key reactive" => "按键响应",
+        "Twinkle" => "星光",
+        "Flash away" => "闪烁",
+        "Kaleidoscope" => "万花筒",
+        "Scroll" => "扫描",
+        "Neon stream" => "霓虹流光",
+        "Retro snake" => "贪吃蛇",
+        "Off" => "关闭",
+        "Rainbow" => "彩虹",
+        "Solid" => "单色",
+        "Speed" => "速度",
+        "Brightness" => "亮度",
+        "Color" => "颜色",
+        "Apply to Keyboard" => "应用到键盘",
+        "Lighting preview" => "灯效预览",
+        "Press any key to preview" => "按任意键预览",
+        "Pause Preview" => "暂停预览",
+        "Resume Preview" => "继续预览",
+        "Connection" => "连接",
+        "Automatic" => "自动",
+        "Refresh" => "刷新",
+        "Bluetooth" => "蓝牙",
+        "2.4 GHz wireless" => "2.4GHz无线",
+        "Wireless sleep" => "无线休眠",
+        "Never" => "从不",
+        "Power" => "电源",
+        "Driver" => "驱动",
+        "Hardware ID" => "硬件编号",
+        "Protocol" => "协议",
+        "Firmware" => "固件版本",
+        "Battery" => "电量",
+        "State" => "状态",
+        "Reduce Motion" => "减少动态效果",
+        "Start daemon at login" => "登录时启动后台服务",
+        "Close to system tray" => "关闭时最小化到托盘",
+        "Language" => "语言",
+        "Check for updates at launch" => "启动时检查更新",
+        "Check for updates" => "检查更新",
+        "Releases" => "发布版本",
+        "Exit Studio" => "退出程序",
+        "Assignments" => "按键设置",
+        "Macros" => "宏",
+        "Profiles" => "配置文件",
+        "Onboard paint" => "板载灯光",
+        "Default" => "默认",
+        "Tap" => "轻触",
+        "Read keyboard" => "读取键盘",
+        "Show onboard colors" => "显示板载灯光",
+        "Restore Fn 1 defaults" => "恢复Fn1默认设置",
+        "Review changes" => "查看更改",
+        "Apply to keyboard" => "写入键盘",
+        "Timing" => "时间设置",
+        "Debounce (ms)" => "消抖（毫秒）",
+        "Reset selected layer" => "重置当前层",
+        "Load factory defaults" => "加载出厂设置",
+        "Discard changes" => "放弃更改",
+        "Reset key" => "重置按键",
+        "New macro" => "新建宏",
+        "Duplicate" => "复制",
+        "Delete" => "删除",
+        "Rename" => "重命名",
+        "Record keys" => "开始录制",
+        "Stop recording" => "停止录制",
+        "Insert key pair" => "插入按键",
+        "Insert click" => "插入点击",
+        "Earlier" => "前移",
+        "Later" => "后移",
+        "Remove" => "移除",
+        "Save as new" => "另存为",
+        "Copy" => "复制",
+        "Load" => "加载",
+        "Import profile" => "导入配置",
+        "Export draft" => "导出配置",
+        "Import macro" => "导入宏",
+        "Export selected macro" => "导出所选宏",
+        "Assignment" => "按键功能",
+        "Send key" => "发送按键",
+        "Key combination" => "组合键",
+        "Multimedia" => "多媒体",
+        "Mouse" => "鼠标",
+        "Commands" => "命令",
+        "Macro" => "宏",
+        "Disable" => "禁用",
+        "Send" => "发送",
+        "Repeat" => "重复",
+        "Press" => "按下",
+        "Release" => "释放",
+        "Cycle count" => "循环次数",
+        "While held" => "按住时循环",
+        "Until another key" => "按其他键停止",
+        "Cycles" => "次数",
+        "Source" => "来源",
+        "Keyboard style" => "键盘样式",
+        "Fullscreen graphic" => "全屏图形",
+        "Sensitivity" => "灵敏度",
+        "Noise gate" => "噪声阈值",
+        "Decay speed" => "衰减速度",
+        "Hold peaks" => "峰值保持",
+        "Frame rate" => "帧率",
+        "Advanced" => "高级",
+        "Start Visualizer" => "开始可视化",
+        "Stop Visualizer" => "停止可视化",
+        "Equalizer" => "均衡器",
+        "Bass pulse" => "低音脉冲",
+        "Ripple wave" => "波纹",
+        "Matrix rain" => "矩阵雨",
+        "Energy burst" => "能量爆发",
+        "Snow flurry" => "飞雪",
+        "Voice field" => "人声",
+        "Flowing stream" => "流水",
+        "Bouncing pearls" => "跳动珍珠",
+        "Mountain peaks" => "山峰",
+        "Solid color" => "纯色",
+        "Random" => "随机",
+        "Cancel" => "取消",
+        "Confirm" => "确认",
+        "Save" => "保存",
+        "Gradient" => "渐变",
+        "Brush" => "画笔",
+        "Preview" => "预览",
+        "Deselect" => "取消选择",
+        "All" => "全部",
+        "Live preview" => "实时预览",
+        "Direction" => "方向",
+        "Horizontal" => "水平",
+        "Vertical" => "垂直",
+        "Radial" => "径向",
+        "Diagonal" => "对角",
+        "None" => "无",
+        "Save color"=>"保存颜色",
+        "Remove saved color"=>"移除已保存的颜色",
+        "Preview macro"=>"预览宏",
+        "Stop preview"=>"停止预览",
+        "Name"=>"名称",
+        "Folder"=>"文件夹",
+        "Button"=>"按钮",
+        "Key"=>"按键",
+        "First key"=>"第一个键",
+        "Second key"=>"第二个键",
+        "Reset"=>"重置",
+        "Pending changes"=>"待写入的更改",
+        "Knob press"=>"旋钮按下",
+        "Exit"=>"退出",
+        "Play / pause"=>"播放或暂停",
+        "Stop"=>"停止",
+        "Previous"=>"上一首",
+        "Next"=>"下一首",
+        "Volume up"=>"音量加",
+        "Volume down"=>"音量减",
+        "Mute"=>"静音",
+        "Scroll up"=>"向上滚动",
+        "Scroll down"=>"向下滚动",
+        "Left click"=>"左键",
+        "Right click"=>"右键",
+        "Middle click"=>"中键",
+        "Double click"=>"双击",
+        "Forward"=>"前进",
+        "Back"=>"后退",
+        "Close window"=>"关闭窗口",
+        "Lock computer"=>"锁定计算机",
+        "Run"=>"运行",
+        "Show desktop"=>"显示桌面",
+        "Zoom in"=>"放大",
+        "Zoom out"=>"缩小",
+        "Task manager"=>"任务管理器",
+        "Undo"=>"撤销",
+        "Lock Windows key"=>"锁定Win键",
+        "Lock keyboard"=>"锁定键盘",
+        "Delay after event"=>"事件延迟",
+        "Move X"=>"横向移动",
+        "Move Y"=>"纵向移动",
+        "Wheel"=>"滚轮",
+        "Import from Paint"=>"从绘制导入",
+        "Copy to Paint"=>"复制到绘制",
+        "Default gaming layout"=>"默认游戏布局",
+        "Automatic backups"=>"自动备份",
+        "Profile name"=>"配置名称",
+        "Keyboard data verified."=>"已验证键盘数据。",
+        "Changes stay in the editor until applied over USB."=>"通过USB应用后才会写入键盘。",
+        "Select a key or the knob. Blue marks custom assignments."=>"选择按键或旋钮。蓝色表示自定义按键。",
+        "Restore Fn 1 to edit this layer."=>"恢复Fn1后可编辑此层。",
+        "An older sleep setting replaced the Fn layer. Restore the vendor defaults, then review and apply."=>"旧版休眠设置覆盖了Fn层。请恢复默认值，检查后再写入。",
+        "30 seconds"=>"30秒",
+        "1 minute"=>"1分钟",
+        "90 seconds"=>"90秒",
+        "2 minutes"=>"2分钟",
+        "3 minutes"=>"3分钟",
+        "4 minutes"=>"4分钟",
+        "5 minutes"=>"5分钟",
+        "10 minutes"=>"10分钟",
+        "15 minutes"=>"15分钟",
+        "20 minutes"=>"20分钟",
+        "30 minutes"=>"30分钟",
+        _ => s,
     }
 }

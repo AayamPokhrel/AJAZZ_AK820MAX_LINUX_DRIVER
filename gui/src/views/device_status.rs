@@ -24,6 +24,8 @@ fn row(ui: &mut Ui, key: &str, val: impl Into<String>) {
 pub fn details(ui: &mut Ui, hw: &HardwareCoordinator) {
     if let Some(d) = &hw.device_info {
         inset(ui, |ui| {
+            row(ui, "Model", &d.device_name);
+            ui.separator();
             row(ui, "Connection", connection(hw));
             ui.separator();
             row(
@@ -43,6 +45,10 @@ pub fn details(ui: &mut Ui, hw: &HardwareCoordinator) {
             );
             ui.separator();
             row(ui, "Protocol", format!("{:?}", d.protocol));
+            if let Some(v) = d.firmware {
+                ui.separator();
+                row(ui, "Firmware", format!("0x{v:04X}"));
+            }
         });
         ui.collapsing("Device path", |ui| {
             ui.label(&d.devnode);
@@ -50,7 +56,9 @@ pub fn details(ui: &mut Ui, hw: &HardwareCoordinator) {
         });
     }
     if hw.mode == ConnectionMode::Disconnected {
-        ui.label("Connect the keyboard with a USB cable or receiver, then choose Refresh.");
+        ui.label(tr(
+            "Connect the keyboard with a USB cable or receiver, then choose Refresh.",
+        ));
         if let Some(e) = &hw.last_error {
             ui.collapsing("Connection details", |ui| caption(ui, e));
         }
@@ -60,7 +68,7 @@ pub fn details(ui: &mut Ui, hw: &HardwareCoordinator) {
 pub fn controls(
     ui: &mut Ui,
     hw: &mut HardwareCoordinator,
-    minutes: &mut u8,
+    seconds: &mut u16,
     reduce: &mut bool,
     msg: &mut Option<(String, bool)>,
 ) {
@@ -83,7 +91,7 @@ pub fn controls(
         hw.refresh();
     }
     divider(ui);
-    ui.label("Power");
+    ui.label(tr("Power"));
     if let Some(status) = &hw.status {
         let battery = status
             .battery_percentage
@@ -92,28 +100,29 @@ pub fn controls(
         row(
             ui,
             "State",
-            if status.is_charging {
-                "Charging".into()
-            } else {
-                format!("{:?}", status.power_state)
+            match status.power_state {
+                ajazz_hid::PowerState::Charging => "Charging",
+                ajazz_hid::PowerState::OnBattery => "On battery",
+                ajazz_hid::PowerState::FullyCharged => "Fully charged",
+                ajazz_hid::PowerState::Unknown => "Unavailable",
             },
         );
     }
-    let mut choice = *minutes;
-    if picker(
-        ui,
-        "Wireless sleep",
-        &mut choice,
-        &[
-            (5, "After 5 minutes"),
-            (15, "After 15 minutes"),
-            (30, "After 30 minutes"),
-            (0, "Never"),
-        ],
-    ) {
-        match hw.set_sleep_timeout(choice) {
+    let mut choice = *seconds;
+    let custom = format!("After {} seconds", *seconds);
+    let mut presets = vec![
+        (300, "After 5 minutes"),
+        (900, "After 15 minutes"),
+        (1800, "After 30 minutes"),
+        (0, "Never"),
+    ];
+    if !presets.iter().any(|&(s, _)| s == choice) {
+        presets.push((choice, custom.as_str()));
+    }
+    if picker(ui, "Wireless sleep", &mut choice, &presets) {
+        match hw.set_sleep_timeout((choice / 60) as u8) {
             Ok(()) => {
-                *minutes = choice;
+                *seconds = choice;
                 *msg = None;
             }
             Err(e) => *msg = Some((e, false)),

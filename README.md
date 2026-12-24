@@ -88,12 +88,12 @@ sudo dnf install pkgconf-pkg-config systemd-devel alsa-lib-devel pulseaudio-libs
 
 ## Installation & Setup
 
-### Pre-built Releases (`v2.2.1`)
+### Pre-built Releases (`v2.3.0`)
 
 Download from [GitHub Releases](https://github.com/AayamPokhrel/AJAZZ_AK820MAX_LINUX_DRIVER/releases/latest):
-- **Windows (x64)**: Run `AjazzAK820Max-2.2.1-x64-setup.exe` (installer with optional startup daemon & PATH integration) or extract `AjazzAK820Max-2.2.1-x64-portable.zip`. No extra drivers required.
-- **Arch Linux (`x86_64`)**: Install `ajazz-ak820-max-2.2.1-1-x86_64.pkg.tar.zst` with `sudo pacman -U ./ajazz-ak820-max-2.2.1-1-x86_64.pkg.tar.zst`.
-- **Linux Universal (`x86_64`)**: Extract `ajazz-ak820-max-2.2.1-linux-universal.tar.gz` and run `sudo ./scripts/install.sh install`.
+- **Windows (x64)**: Run `AjazzAK820Max-2.3.0-x64-setup.exe` (installer with optional startup daemon & PATH integration) or extract `AjazzAK820Max-2.3.0-x64-portable.zip`. No extra drivers required.
+- **Arch Linux (`x86_64`)**: Install `ajazz-ak820-max-2.3.0-1-x86_64.pkg.tar.zst` with `sudo pacman -U ./ajazz-ak820-max-2.3.0-1-x86_64.pkg.tar.zst`.
+- **Linux Universal (`x86_64`)**: Extract `ajazz-ak820-max-2.3.0-linux-universal.tar.gz` and run `sudo ./scripts/install.sh install`.
 
 ### NixOS (Flake Module)
 
@@ -250,7 +250,10 @@ Open `ak820-gui` and choose a view in the toolbar. In narrow windows, settings m
 1. **Lighting** lets you preview built-in and typing effects, adjust brightness and speed, and choose a solid color or rainbow. **Pause Preview** freezes the on-screen animation.
 2. **Audio** uses a 16-band spectrum and your desktop audio or microphone. Click **Start Visualizer**, choose a **Fullscreen graphic**, then click **Party Fullscreen** or press **F11**. Use **1–5** or the arrow keys to switch between Chaos, Silk, Horizon, Warp and Bloom. All five follow the keyboard colors. Press **Esc**, press **F11** again, or double-click the backdrop to return without stopping the lights. Update and restart `ak820d` with the GUI to keep randomized colors in sync.
 3. **Paint** lets you select keys, apply solid colors, gradients or themes, and save the result to your keyboard.
-4. **Device** shows connection, battery and driver details. Set the wireless sleep timer, refresh the connection or reduce interface motion here.
+4. **Keys** reads the wired keyboard and lets you edit assignments, macros, profiles, timing and onboard paint. Review pending changes before writing. See the [Keys guide](docs/USER_GUIDE.md#25-keys).
+5. **Device** shows connection, firmware and available battery data. It also includes language, startup, update and motion settings.
+
+The Keys editor requires a USB cable. The [vendor comparison](docs/VENDOR_AUDIT.md) lists supported features and what still needs hardware testing.
 
 ### Background Daemon (`ak820d`)
 

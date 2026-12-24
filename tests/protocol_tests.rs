@@ -65,3 +65,10 @@ fn test_rgb_matrix_chunks() {
         assert_eq!(&chunk[0..4], &[0xAA, 0x55, 0xCC, 0x33]);
     }
 }
+
+#[test]
+fn full_battery_is_not_charging() {
+    let status = parse_bycombo_status(&[6, 0, 3, 100, 100, 100, 0, 0]).unwrap();
+    assert_eq!(status.power_state, PowerState::FullyCharged);
+    assert!(!status.is_charging);
+}

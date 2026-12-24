@@ -1,5 +1,7 @@
 use ajazz_audio::visualizer::ColorMode;
-use ajazz_hid::{enumerate_devices, AjazzDevice, DeviceStatus, DiscoveredDevice, HardwareConnection};
+use ajazz_hid::{
+    enumerate_devices, AjazzDevice, DeviceStatus, DiscoveredDevice, HardwareConnection,
+};
 use ajazz_rgb::color::Color;
 use ajazz_rgb::effects::{EffectMode, EffectSettings};
 use ajazz_rgb::layout::TOTAL_LEDS;
@@ -45,6 +47,7 @@ pub fn default_pipe_name() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload")]
 pub enum DaemonRequest {
+    Board(ajazz_hid::board::BoardRequest),
     Ping,
     GetStatus,
     GetDevices,
@@ -101,6 +104,7 @@ pub enum DaemonRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", content = "data")]
 pub enum DaemonResponse {
+    Board(ajazz_hid::board::Board),
     MusicFrame {
         colors: Vec<Color>,
         levels: [f32; ajazz_audio::AUDIO_BANDS],
@@ -109,12 +113,16 @@ pub enum DaemonResponse {
         #[serde(default)]
         dynamics: Option<ajazz_audio::spectrum::Dynamics>,
     },
-    Ok { message: String },
+    Ok {
+        message: String,
+    },
     Pong,
     Status(DeviceStatus),
     Devices(Vec<DiscoveredDevice>),
     Config(ajazz_rgb::storage::PersistentConfig),
-    Error { message: String },
+    Error {
+        message: String,
+    },
 }
 
 async fn connect_daemon() -> io::Result<impl AsyncRead + AsyncWrite + Unpin> {
@@ -296,7 +304,9 @@ async fn apply_lighting<S: AsyncRead + AsyncWrite + Unpin>(
 }
 
 enum CoordinatorCmd {
-    Refresh { preferred: Option<HardwareConnection> },
+    Refresh {
+        preferred: Option<HardwareConnection>,
+    },
     SetHardwareMode(Option<HardwareConnection>),
     DaemonReq(DaemonRequest),
     MusicFrame(std::sync::mpsc::Sender<DaemonResponse>),
@@ -343,7 +353,10 @@ impl HardwareCoordinator {
         thread::Builder::new()
             .name("coord-bg".into())
             .spawn(move || {
-                let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                let rt = match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
                     Ok(r) => r,
                     Err(_) => return,
                 };
@@ -362,7 +375,8 @@ impl HardwareCoordinator {
                                 s.direct_device = None;
                                 s.last_error = None;
                                 if let Some(pref) = preferred {
-                                    s.device_info = devs.into_iter().find(|d| d.connection_mode == pref);
+                                    s.device_info =
+                                        devs.into_iter().find(|d| d.connection_mode == pref);
                                 } else {
                                     s.device_info = devs.into_iter().next();
                                 }
@@ -389,7 +403,8 @@ impl HardwareCoordinator {
                                     s.device_info = None;
                                     s.available_devices = devs;
                                     s.direct_device = None;
-                                    s.last_error = Some(format!("No AK820 Max device accessible: {}", e));
+                                    s.last_error =
+                                        Some(format!("No AK820 Max device accessible: {}", e));
                                 }
                             }
                         }
@@ -410,7 +425,8 @@ impl HardwareCoordinator {
                                 s.direct_device = None;
                                 s.last_error = None;
                                 if let Some(p) = pref {
-                                    s.device_info = devs.into_iter().find(|d| d.connection_mode == p);
+                                    s.device_info =
+                                        devs.into_iter().find(|d| d.connection_mode == p);
                                 } else {
                                     s.device_info = devs.into_iter().next();
                                 }
@@ -434,7 +450,8 @@ impl HardwareCoordinator {
                                         s.device_info = None;
                                         s.available_devices = devs;
                                         s.direct_device = None;
-                                        s.last_error = Some(format!("No AK820 Max device accessible: {}", e));
+                                        s.last_error =
+                                            Some(format!("No AK820 Max device accessible: {}", e));
                                     }
                                 }
                             }
@@ -447,7 +464,8 @@ impl HardwareCoordinator {
                                 tokio::time::timeout(
                                     std::time::Duration::from_millis(250),
                                     send_daemon_request(DaemonRequest::GetMusicFrame),
-                                ).await
+                                )
+                                .await
                             });
                             if let Ok(Ok(frame)) = result {
                                 let _ = tx.send(frame);
@@ -537,7 +555,34 @@ impl HardwareCoordinator {
         self.sync();
     }
 
-    /// Set RGB lighting effect without blocking the GUI thread.
+    /// Read or update onboard settings without blocking the UI.
+    pub fn board(
+        &self,
+        request: ajazz_hid::board::BoardRequest,
+    ) -> std::sync::mpsc::Receiver<Result<ajazz_hid::board::Board, String>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let direct = self.direct_device.clone();
+        std::thread::spawn(move || {
+            let result = if let Some(dev) = direct {
+                dev.board(request).map_err(|e| e.to_string())
+            } else {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|e| e.to_string())
+                    .and_then(|rt| {
+                        match rt.block_on(send_daemon_request(DaemonRequest::Board(request)))? {
+                            DaemonResponse::Board(board) => Ok(board),
+                            DaemonResponse::Error { message } => Err(message),
+                            _ => Err("Restart ak820d to use onboard controls.".into()),
+                        }
+                    })
+            };
+            let _ = tx.send(result);
+        });
+        rx
+    }
+
     pub fn set_effect(
         &self,
         settings: &EffectSettings,
@@ -590,10 +635,9 @@ impl HardwareCoordinator {
             let _ = self.cmd_tx.send(CoordinatorCmd::DaemonReq(req));
             Ok(())
         } else if self.direct_device.is_some() {
-            let _ = self.cmd_tx.send(CoordinatorCmd::DirectSetCustomMatrix(
-                self.custom_matrix,
-                5,
-            ));
+            let _ = self
+                .cmd_tx
+                .send(CoordinatorCmd::DirectSetCustomMatrix(self.custom_matrix, 5));
             Ok(())
         } else {
             Err("No keyboard connection available".to_string())

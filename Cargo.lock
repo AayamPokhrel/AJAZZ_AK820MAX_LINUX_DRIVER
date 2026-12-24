@@ -149,11 +149,13 @@ dependencies = [
  "image",
  "libc",
  "parking_lot",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "windows-sys 0.59.0",
  "winresource",
 ]
 

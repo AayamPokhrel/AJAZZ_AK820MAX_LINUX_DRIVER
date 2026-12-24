@@ -3,6 +3,7 @@
 mod app;
 mod audio_worker;
 mod ipc;
+mod preferences;
 mod theme;
 mod views;
 
@@ -17,7 +18,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 #[command(version = env!("CARGO_PKG_VERSION"))]
 #[command(about = "Cross-platform GUI for Ajazz AK820 Max Keyboard RGB & Music Visualizer")]
 struct CliArgs {
-    /// Initial tab to open (effects, music, canvas, hardware)
+    /// Initial tab to open (effects, music, canvas, keys, hardware)
     #[arg(short, long)]
     tab: Option<String>,
 }
@@ -53,6 +54,7 @@ fn main() -> eframe::Result<()> {
     let initial_tab = match args.tab.as_deref() {
         Some("music") | Some("audio") => Some(AppTab::Music),
         Some("canvas") | Some("paint") | Some("custom") => Some(AppTab::CustomCanvas),
+        Some("keys") => Some(AppTab::Keys),
         Some("hardware") | Some("settings") | Some("battery") => Some(AppTab::Hardware),
         Some("effects") | Some("lights") => Some(AppTab::Effects),
         _ => None,

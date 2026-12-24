@@ -41,6 +41,7 @@ ak820-gui
 ak820-gui --tab music
 ak820-gui --tab effects
 ak820-gui --tab canvas
+ak820-gui --tab keys
 ak820-gui --tab hardware
 ```
 
@@ -53,6 +54,8 @@ The toolbar shows the connection and, when available, battery level. Pick a view
 Choose **Built-in** for firmware effects or **Typing** for effects triggered by keypresses. Adjust brightness, speed and direction where available. Choose **Solid** to use a swatch, color picker or hex code.
 
 Typing effects use `ak820d` to stream colors to the keyboard even when Studio is in the background. Studio starts the bundled daemon on Windows or requests the `ak820d.service` user service on Linux when needed. If your Linux installation lacks the service, run `ak820d` manually and select **Apply to Keyboard**. The daemon needs permission to read keyboard events.
+
+Save colors to reuse them in Lighting and Paint. Firmware effects use the nearest supported preset. For exact RGB values, use Paint. Scroll and Storm require the daemon to keep running.
 
 Changes are sent live. **Apply to Keyboard** resends the settings, for example after reconnecting. **Pause Preview** only pauses the on-screen animation.
 
@@ -82,13 +85,27 @@ Click keys to toggle selection, drag across a group or use the shortcuts below t
 - **Gradient** blends two or three colors. Choose a direction and enable **Selected keys only** to limit the fill to your selection.
 - **Themes** recolors the whole keyboard.
 
-Turn off **Live preview on keyboard** to try edits on screen. Use **Save to Keyboard** to upload the layout.
+Turn off **Live preview on keyboard** to try edits on screen. Use **Save to Keyboard** for the running driver. To store the layout on the device, open **Keys → Onboard paint**.
 
-### 2.5 Device
+### 2.5 Keys
+
+Connect by USB and open **Keys**. Wait for **Keyboard data verified**. Reading a keyboard replaces the editor draft, so save offline work as a profile first.
+
+- **Assignments** lets you select a layer, click a key or the knob, choose an action and assign it. The base Fn key stays reserved.
+- **Macros** lets you record keys in the focused window, insert mouse or key events, edit delays and preview timing onscreen. Press **Esc** to stop recording. Assign the macro under **Assignments** to choose its repeat mode.
+- **Profiles** saves the layers, macro library, timing and onboard paint together. Import and export use Studio JSON. Loading a profile replaces the draft.
+- **Onboard paint** lets you import the current Paint canvas or copy the stored layout back to Paint. After applying, **Show onboard colors** activates that layout and stops live streaming.
+- **Timing** offers sleep presets from 30 seconds to 30 minutes, Never, and debounce from 0 to 4 ms.
+
+Choose **Review changes** and check each assignment. **Apply to keyboard** saves a local backup and writes the changes. **Discard changes** returns to the last read. If the board changed elsewhere, save the draft as a profile and reread it before trying again.
+
+If Studio shows **Fn 1 needs repair**, an older sleep command has overwritten that layer. **Restore Fn 1 defaults** prepares a replacement. Review the changes and apply only if you want the default bindings. Existing backups are available under **Profiles → Automatic backups**.
+
+### 2.6 Device
 
 Choose automatic detection, USB, wireless or Bluetooth. Click **Refresh** to rescan. Open **Device path** for the device node and bus. The wireless sleep timer supports 5, 15 or 30 minutes, or Never.
 
-**Reduce Motion** disables the toolbar and switch animations for this session. Lighting effects and audio visualization continue.
+**Reduce Motion** limits interface animations. Lighting effects and audio visualization continue. Device also includes the language selector, daemon startup option and optional update checks. On Windows, enable **Close to system tray** to hide Studio when closing its window. **Exit Studio** quits it. An update check looks for a newer GitHub release and leaves installation up to you.
 
 ---
 

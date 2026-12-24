@@ -334,12 +334,24 @@ pub fn render_keyboard(
     frame: &[Color; TOTAL_LEDS],
     custom: bool,
 ) {
+    draw_keyboard(ui, state, frame, custom, None);
+}
+
+pub fn draw_keyboard(
+    ui: &mut Ui,
+    state: &mut KeyboardCanvasState,
+    frame: &[Color; TOTAL_LEDS],
+    custom: bool,
+    mut assignment: Option<&mut usize>,
+) {
     let width = ui.available_width();
     let scale = (width / 568.).min(1.95);
     let size = vec2(568., 240.) * scale;
     let (slot, response) = ui.allocate_exact_size(
         vec2(width, size.y),
-        if custom {
+        if assignment.is_some() {
+            Sense::click()
+        } else if custom {
             Sense::click_and_drag()
         } else {
             Sense::hover()
@@ -388,18 +400,32 @@ pub fn render_keyboard(
         .zip(pointer)
         .map(|(a, b)| Rect::from_two_pos(a, b).intersect(rect));
     let hover = response.hover_pos();
+    if let Some(slot) = assignment.as_deref_mut() {
+        if response.clicked() && hover.is_some_and(|pt| pt.distance(knob) < 18. * scale) {
+            *slot = ajazz_hid::board::KNOB;
+        }
+        if *slot == ajazz_hid::board::KNOB {
+            p.circle_stroke(knob, 18. * scale, Stroke::new(2.0_f32, TEXT));
+        }
+    }
     for key in KEYS {
         let k = key.rect;
         let cap = Rect::from_min_size(point(k.x - 16., k.y - 28.), vec2(k.w, k.h) * scale)
             .shrink(2.1 * scale);
-        let over = custom && hover.is_some_and(|pos| cap.contains(pos));
-        if over && response.clicked() && !state.selected_keys.remove(key.name) {
+        let over = (custom || assignment.is_some()) && hover.is_some_and(|pos| cap.contains(pos));
+        if over && response.clicked() {
+            if let Some(slot) = assignment.as_deref_mut() {
+                *slot = key.hw_idx;
+            }
+        }
+        if custom && over && response.clicked() && !state.selected_keys.remove(key.name) {
             state.selected_keys.insert(key.name);
         }
         if custom && response.drag_stopped() && marquee.is_some_and(|m| m.intersects(cap)) {
             state.selected_keys.insert(key.name);
         }
-        let selected = custom && state.selected_keys.contains(key.name);
+        let selected = (custom && state.selected_keys.contains(key.name))
+            || assignment.as_deref() == Some(&key.hw_idx);
         let led = if custom {
             state.custom_colors[key.hw_idx]
         } else {
@@ -505,7 +531,7 @@ pub fn selection(ui: &mut Ui, s: &mut KeyboardCanvasState) {
                 s.select_preset(preset);
             }
         }
-        if ui.button("Deselect").clicked() {
+        if ui.button(tr("Deselect")).clicked() {
             s.clear_selection();
         }
     });
@@ -549,10 +575,14 @@ pub fn paint_controls(
                     s.paint_selected(s.brush);
                 }
                 ui.label(s.brush.to_hex());
-                if ui.button("Paint").clicked() {
+                if ui.button(tr("Paint")).clicked() {
                     s.paint_selected(s.brush);
                 }
             });
+            if let Some(saved) = super::effects_studio::saved_swatches(ui, s.brush) {
+                s.brush = saved;
+                s.paint_selected(saved);
+            }
             divider(ui);
             if selected && action(ui, "Randomize Selection", false) {
                 s.randomize_selected();
@@ -576,7 +606,7 @@ pub fn paint_controls(
                     (GradientDirection::Radial, "Radial"),
                 ],
             );
-            ui.label("Colors");
+            ui.label(tr("Colors"));
             ui.horizontal(|ui| {
                 color_well(ui, &mut s.gradient_c1);
                 color_well(ui, &mut s.gradient_c2);

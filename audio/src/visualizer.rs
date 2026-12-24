@@ -10,6 +10,11 @@ pub enum VisualizerStyle {
     Wave,
     Passion,
     Matrix,
+    Snow,
+    Voice,
+    Stream,
+    Pearls,
+    Mountains,
 }
 
 impl VisualizerStyle {
@@ -20,6 +25,11 @@ impl VisualizerStyle {
             "wave" | "ripple" => Some(Self::Wave),
             "passion" | "rock" | "fire" => Some(Self::Passion),
             "matrix" | "rain" => Some(Self::Matrix),
+            "snow" => Some(Self::Snow),
+            "voice" => Some(Self::Voice),
+            "stream" => Some(Self::Stream),
+            "pearls" => Some(Self::Pearls),
+            "mountains" => Some(Self::Mountains),
             _ => None,
         }
     }
@@ -31,6 +41,11 @@ impl VisualizerStyle {
             Self::Wave => "wave",
             Self::Passion => "passion",
             Self::Matrix => "matrix",
+            Self::Snow => "snow",
+            Self::Voice => "voice",
+            Self::Stream => "stream",
+            Self::Pearls => "pearls",
+            Self::Mountains => "mountains",
         }
     }
 }
@@ -707,6 +722,56 @@ impl MusicRenderer {
                 }
             }
 
+            VisualizerStyle::Snow | VisualizerStyle::Voice | VisualizerStyle::Stream
+            | VisualizerStyle::Pearls | VisualizerStyle::Mountains => {
+                for key in KEYS {
+                    let x = ((key.rect.center_x() - 42.) / 508.).clamp(0., 1.);
+                    let y = key.row as f32 / 5.;
+                    let band = map_band(key.audio_band);
+                    let level = levels[band].clamp(0., 1.);
+                    let seed = (key.hw_idx as f32 * 0.618034).fract();
+                    let t = self.total_time;
+                    let intensity = match self.config.style {
+                        VisualizerStyle::Snow => {
+                            let phase = (seed + t * (0.4 + y * 0.25)).fract();
+                            (1. - phase).powi(3) * (level * 2. + analyzer.bass)
+                        }
+                        VisualizerStyle::Voice => {
+                            let voice = levels[3..10].iter().sum::<f32>() / 7.;
+                            let reach = 0.7 * voice + 0.3 * level;
+                            ((reach - (x - 0.5).abs() * 1.6) * 6.).clamp(0., 1.)
+                                * (0.55 + 0.45 * (y * 6. + t * 5.).cos().abs())
+                        }
+                        VisualizerStyle::Stream => {
+                            let offset = (x * (self.bass_history.len() - 1) as f32) as usize;
+                            let index = (self.history_idx + self.bass_history.len() - 1 - offset) % self.bass_history.len();
+                            let energy = self.bass_history[index].max(level * 0.6);
+                            let path = 0.5 + (t * 4. - x * 8.).sin() * energy * 0.45;
+                            (1. - (y - path).abs() * 3.).max(0.) * energy * 1.5
+                        }
+                        VisualizerStyle::Pearls => {
+                            let bounce = (x * 9. + t * 5.).sin().abs();
+                            let height = 1. - bounce * peaks[band].max(level);
+                            let glow = (1. - (y - height).abs() * 4.).max(0.);
+                            glow * (level * 1.8 + if beat {0.28} else {0.})
+                        }
+                        _ => {
+                            let center_band = map_band(((x - 0.5).abs() * 18.).round() as usize);
+                            let height = levels[center_band] * (1. - (x - 0.5).abs()) + level * 0.4;
+                            ((height - (1. - y) * 0.8) * 3.).max(0.)
+                        }
+                    }.clamp(0., 1.);
+                    let idx = key.hw_idx;
+                    let active = intensity > 0.05;
+                    if active && !self.per_key_was_active[idx] {
+                        let h = self.next_rand();
+                        self.per_key_beat_colors[idx] = vibrant_hsv(h);
+                    }
+                    self.per_key_was_active[idx] = active;
+                    frame[idx] = self.evaluate_key_color(idx, 1. - y, intensity, intensity > 0.94 && beat,
+                        key.rect.center_x(), key.rect.center_y(), band);
+                }
+            }
             VisualizerStyle::Matrix => {
                 for key in KEYS {
                     if key.hw_idx >= TOTAL_LEDS {

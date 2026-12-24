@@ -1,3 +1,4 @@
+pub mod board;
 pub mod device;
 pub mod discovery;
 pub mod error;

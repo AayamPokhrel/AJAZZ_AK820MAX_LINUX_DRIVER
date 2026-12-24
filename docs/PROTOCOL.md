@@ -57,24 +57,24 @@ Offset 4..7: Internal flags and CRC (e.g. 64 64 C9 6B)
 
 ---
 
-### 2.2 Wired USB Mode (`258A:010C`) & 2.4G Mode (`3554:FA09`)
+### 2.2 Wired USB mode (`258A:010C`)
 
-Wired and 2.4G modes for firmware `Fw=24` communicate via **HID Feature Reports** exclusively using **Report ID 0x06** (520 bytes total).
-Reconstructed 1:1 from `OemDrv.exe` (v2.00) class `CDevG5KB`:
+The FW 24 USB editor uses **HID Feature Reports** with **Report ID 0x06** (520 bytes total). The onboard memory operations below have only been checked over USB.
+Reference functions in the vendor application (`OemDrv.exe`, v2.00)
 - `CDevG5KB::AccessData` at `0x0048abe0`
 - `CDevG5KB::SetLED` at `0x0048b2d0`
 - `CDevG5KB::GetLED` at `0x0048b320`
 - `CDevG5KB::SetLedRgbTab` at `0x0048b970`
 - `CDevG5KB::GetLedRgbTab` at `0x0048b9c0`
-- `CDevG5KB::SetCfg` at `0x0048ae20`
-- `CDevG5KB::GetCfg` at `0x0048ae70`
+- `CDevG5KB::SetMatrix` at `0x0048ae20`
+- `CDevG5KB::GetMatrix` at `0x0048ae70`
 - `CDevG5KB::GetPassword` at `0x00487080` (Report ID 0x05, 6 bytes: `[0x05, 0x81, 0x02, 0x00, 0x01, 0x00]`)
 
 #### Universal 8-Byte Framing Header
 All 520-byte Feature Reports use the following header:
 ```
 Offset 0: 0x06 (HID Report ID)
-Offset 1: cmd (e.g. 0x04 SetLED, 0x84 GetLED, 0x0A SetLedRgbTab, 0x8A GetLedRgbTab, 0x03 SetCfg, 0x83 GetCfg)
+Offset 1: cmd (e.g. 0x04 SetLED, 0x84 GetLED, 0x0A SetLedRgbTab, 0x8A GetLedRgbTab, 0x03 SetMatrix, 0x83 GetMatrix)
 Offset 2: command-specific subcommand (0x00 for factory GetLED and SetLED)
 Offset 3: 0x00
 Offset 4: total_chunks ((len + 511) / 512, normally 0x01)
@@ -98,6 +98,9 @@ payload[10]: Hardware effect ID
   6: Kaleidoscope (Rainbow wheel)
   7: Ripple (Ripples shining)
   8: Twinkle (Stars twinkle)
+  9: Shadow disappear (masked, do not select)
+  10: Retro snake
+  11: Neon stream
   12: Key reactive (Reaction)
   13: Sine wave
   14: Retinue scanning (masked, do not select)
@@ -105,6 +108,8 @@ payload[10]: Hardware effect ID
   16: Waterfall
   17: Blossom
   18: Rotating storm (masked, do not select)
+  21: Onboard paint (payload[9] = 1, payload[11] = 0x20)
+  22: Live RGB stream
 payload[56..58]: FF FF
 
 Per-effect configuration at 0x3a + (hw_id - 1) * 2, except Off:
@@ -146,26 +151,23 @@ Offset 8..385: 126 keys * 3 bytes (Interleaved R, G, B at hw_idx * 3)
 Offset 386..519: Zero padding (No trailing magic bytes required for CMD 0x08)
 ```
 
-##### Root Cause of Hardware LED Blackout Bug & Resolution:
-1. **Mode Setting Collision**: The keyboard MCU requires setting the hardware lighting effect to Mode 17 (`Music`) via CMD `0x04` before streaming. Setting Mode 21 (`Custom`) caused the MCU to switch to its unprogrammed EEPROM user-matrix, which defaulted to pitch black.
-2. **Command ID Collision**: CMD `0x0A` (`SetLedRgbTab`) is intended for writing persistent custom matrices into onboard flash/SRAM. Per-frame execution of `0x0A` caused the MCU to reject subsequent packets. CMD `0x08` (`SendMusicData`) is the hardware real-time latch packet that immediately renders RGB data directly onto the keyboard's physical LEDs without flash wear.
-3. **Hardware LED Matrix Addressing**: The MCU does not index LEDs sequentially from `0..81`. Instead, it routes RGB values based on physical matrix positions defined in `KB.ini` (`0..95`). Passing sequential indices shifted or corrupted key illumination.
-4. **USB Endpoint & Status Polling Contention**: Periodic background polling (`GetLED`, `GetCfg`, or battery requests) interrupts the live streaming buffer latch. Background queries must be paused or safely interleaved during active audio streaming.
+Enter mode 22 before streaming. Each RGB triple starts at `3 * hw_idx`. The physical slots are sparse, so the order of keys on screen cannot be used as the slot number.
 
-#### Custom Matrix Storage (cmd = 0x0A SetLedRgbTab / 0x8A GetLedRgbTab, 512 bytes payload)
-```
-payload[0..377]: 126 keys × 3 bytes (R at hw_idx*3, G at hw_idx*3+1, B at hw_idx*3+2)
-payload[378..509]: Zero padding
-payload[510]: 0x5A (Magic trailer byte 1)
-payload[511]: 0xA5 (Magic trailer byte 2)
-```
+#### Onboard settings and storage
 
-#### Device Configuration & Sleep Timeout (cmd = 0x03 SetCfg / 0x83 GetCfg, 20 bytes payload)
-```
-payload[2..3]: Sleep timeout in seconds (u16 little-endian: 0=never, 300=5m, 900=15m, 1800=30m)
-payload[18]: 0x5A (Magic trailer byte 1)
-payload[19]: 0xA5 (Magic trailer byte 2)
-```
+Offsets are relative to the payload after the eight-byte header. The bank is header byte 2. Read the existing data before editing and preserve unused slots and unrelated settings. The driver serializes transfers and checks readback after writes.
+
+| Write / read | Function | Layout |
+| --- | --- | --- |
+| `04 / 84` | Settings, bank 0 | 128 bytes. Debounce in milliseconds at byte 3. Wireless sleep at byte 24 in 30-second units, with 0 for never. The final two bytes are `5A A5`. |
+| `03 / 83` | Key assignments | Banks 0–3 hold Default, Fn 1, Fn 2 and Tap. Each bank is 512 bytes. A slot starts at `4 * hw_idx` and contains a little-endian 32-bit assignment. Bytes 510–511 are `5A A5`. |
+| `05 / 85` | Macros | An offset and size per entry, both little-endian 16-bit integers. A byte length precedes each UTF-16LE name. Four-byte events encode an action, type, 20-bit delay and code. Studio limits the table to 4096 bytes and 100 entries. |
+| `06 / 86` | Onboard paint | Bank 0 holds 384 bytes. Red, green and blue planes start at 0, 126 and 252. Preserve the remaining bytes. |
+| `0A / 8A` | Effect palette | Seven RGB triples per 21-byte color group. Studio leaves the device palette intact. |
+
+**Compatibility warning.** Earlier builds sent a 20-byte sleep payload to command `03`, bank 1. This can replace Fn 1 with a short settings record. Studio recognizes that record by its layout, including the misplaced trailer at bytes 18–19. Opening Keys reads the keyboard. Only an explicit review and apply can write a repaired layer. The defaults cannot recover custom assignments lost before a backup was made.
+
+The supplied `KB.ini` has an incomplete Fn+X entry and omits Fn+Right Alt. The connected keyboard reported `0x0B000007` at slot 16 and `0x0000000D` at slot 53. Studio uses those values for the FW 24 defaults. See the [vendor comparison](VENDOR_AUDIT.md) for test coverage.
 
 ---
 

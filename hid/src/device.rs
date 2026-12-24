@@ -10,7 +10,7 @@ use std::time::Duration;
 use tracing::{debug, info, warn};
 
 pub struct AjazzDevice {
-    transport: Arc<Mutex<Box<dyn Transport>>>,
+    pub(crate) transport: Arc<Mutex<Box<dyn Transport>>>,
     device_info: DiscoveredDevice,
 }
 
@@ -170,9 +170,9 @@ impl AjazzDevice {
                 t.get_feature(0x06, &mut buf)?;
 
                 Ok(DeviceStatus {
-                    battery_percentage: Some(100),
-                    power_state: PowerState::FullyCharged,
-                    is_charging: true,
+                    battery_percentage: None,
+                    power_state: PowerState::Unknown,
+                    is_charging: false,
                     raw: buf,
                 })
             }
@@ -196,22 +196,8 @@ impl AjazzDevice {
                 std::thread::sleep(Duration::from_millis(15));
             }
             ProtocolVariant::ByComboWired => {
-                // A stale live frame is not an LED configuration. Never replace the
-                // other modes and device options with zeroes on a failed read.
-                let get_req = bycombo_wired_get_led_request();
-                let mut current = [0u8; 520];
-                for _ in 0..3 {
-                    t.send_feature(&get_req)?;
-                    std::thread::sleep(Duration::from_millis(20));
-                    t.get_feature(0x06, &mut current)?;
-                    if current[..8] == get_req[..8] {
-                        break;
-                    }
-                }
-                if current[..8] != get_req[..8] {
-                    return Err(DeviceError::Protocol("Invalid GetLED response".into()));
-                }
-                let pkt = bycombo_wired_set_led_packet(Some(&current[8..136]), settings);
+                let current = crate::board::config(t.as_mut())?;
+                let pkt = bycombo_wired_set_led_packet(Some(&current), settings);
                 t.send_feature(&pkt)?;
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -237,18 +223,7 @@ impl AjazzDevice {
                 std::thread::sleep(Duration::from_millis(20));
             }
             ProtocolVariant::ByComboWired => {
-                // Switch to Music mode (hw 17) so the keyboard stays lit and ready for audio streaming
-                let get_req = bycombo_wired_get_led_request();
-                let mut current_buf = vec![0u8; 520];
-                if t.send_feature(&get_req).is_ok() {
-                    std::thread::sleep(Duration::from_millis(20));
-                    let _ = t.get_feature(0x06, &mut current_buf);
-                }
-                let payload_slice = if current_buf.len() >= 136 && current_buf[1] == 0x84 {
-                    Some(&current_buf[8..8 + 128])
-                } else {
-                    None
-                };
+                let current = crate::board::config(t.as_mut())?;
                 let settings = EffectSettings {
                     mode: ajazz_rgb::effects::EffectMode::Music,
                     brightness: 5,
@@ -257,7 +232,7 @@ impl AjazzDevice {
                     palette_color: ajazz_rgb::color::PaletteColor::Rainbow,
                     custom_color: None,
                 };
-                let pkt = bycombo_wired_set_led_packet(payload_slice, &settings);
+                let pkt = bycombo_wired_set_led_packet(Some(&current), &settings);
                 t.send_feature(&pkt)?;
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -323,8 +298,9 @@ impl AjazzDevice {
                     palette_color: ajazz_rgb::color::PaletteColor::Rainbow,
                     custom_color: None,
                 };
-                let mode_pkt = bycombo_wired_set_led_packet(None, &settings);
-                let _ = t.send_feature(&mode_pkt);
+                let current = crate::board::config(t.as_mut())?;
+                let mode_pkt = bycombo_wired_set_led_packet(Some(&current), &settings);
+                t.send_feature(&mode_pkt)?;
                 std::thread::sleep(Duration::from_millis(15));
 
                 let matrix_pkt = bycombo_wired_live_music_packet(matrix);
@@ -355,20 +331,7 @@ impl AjazzDevice {
                 t.write_packet(&pkt)?;
             }
             ProtocolVariant::ByComboWired => {
-                let get_req = bycombo_wired_get_cfg_request();
-                let mut current_buf = vec![0u8; 520];
-                if t.send_feature(&get_req).is_ok() {
-                    std::thread::sleep(Duration::from_millis(20));
-                    let _ = t.get_feature(0x06, &mut current_buf);
-                }
-                let existing_cfg = if current_buf.len() >= 28 && current_buf[1] == 0x83 {
-                    Some(&current_buf[8..28])
-                } else {
-                    None
-                };
-                let set_pkt = bycombo_wired_set_cfg_packet(existing_cfg, minutes);
-                t.send_feature(&set_pkt)?;
-                std::thread::sleep(Duration::from_millis(20));
+                crate::board::update_timing(t.as_mut(), Some(u16::from(minutes) * 60), None)?;
             }
         }
         info!("Set keyboard sleep timeout to {} min (index {})", minutes, idx);

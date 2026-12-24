@@ -23,6 +23,7 @@ use std::time::Instant;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AppTab {
     CustomCanvas,
+    Keys,
     Effects,
     Music,
     Hardware,
@@ -34,14 +35,16 @@ pub struct Ak820App {
     pub audio_worker: AudioVisualizerWorker,
     pub canvas_state: KeyboardCanvasState,
     pub effects_state: EffectsStudioState,
+    board: crate::views::board::Editor,
     pub music_state: MusicStudioState,
     party: Option<PartyView>,
-    pub sleep_minutes: u8,
+    pub sleep_seconds: u16,
     pub status_message: Option<(String, bool)>,
     start_instant: Instant,
     last_status_poll: Instant,
     paused_at: Option<(f32, f32)>,
     reduce: bool,
+    preferences: crate::preferences::Preferences,
     transition: Spring,
 }
 
@@ -95,7 +98,9 @@ impl Ak820App {
             _ => AudioSource::SystemLoopback,
         };
 
-        let sleep_mins = saved_cfg.device.sleep_minutes;
+        let sleep_seconds = saved_cfg.device.sleep_seconds();
+        let preferences = crate::preferences::Preferences::new();
+        reduce_motion(&_cc.egui_ctx, preferences.reduce);
 
         Self {
             current_tab,
@@ -103,14 +108,16 @@ impl Ak820App {
             audio_worker: AudioVisualizerWorker::new(),
             canvas_state,
             effects_state,
+            board: Default::default(),
             music_state,
             party: None,
-            sleep_minutes: sleep_mins,
+            sleep_seconds,
             status_message: None,
             start_instant: Instant::now(),
             last_status_poll: Instant::now(),
             paused_at: None,
-            reduce: false,
+            reduce: preferences.reduce,
+            preferences,
             transition: Spring::settled(1.),
         }
     }
@@ -145,7 +152,7 @@ impl Ak820App {
                 let mut next = self.current_tab;
                 ui.horizontal_centered(|ui| {
                     ui.set_max_height(40.);
-                    let nav_w = (width - 2. * if compact { 126. } else { 205. }).clamp(320., 454.);
+                    let nav_w = (width - 2. * if compact { 126. } else { 205. }).clamp(355., 530.);
                     let side = (width - nav_w) / 2. - 8.;
                     ui.allocate_ui_with_layout(
                         vec2(side, 40.),
@@ -175,6 +182,7 @@ impl Ak820App {
                                     (AppTab::Effects, "Lighting"),
                                     (AppTab::Music, "Audio"),
                                     (AppTab::CustomCanvas, "Paint"),
+                                    (AppTab::Keys, "Keys"),
                                     (AppTab::Hardware, "Device"),
                                 ],
                             );
@@ -229,17 +237,25 @@ impl Ak820App {
                 &mut self.coordinator,
                 &mut self.status_message,
             ),
-            AppTab::Hardware => device_status::controls(
-                ui,
-                &mut self.coordinator,
-                &mut self.sleep_minutes,
-                &mut self.reduce,
-                &mut self.status_message,
-            ),
+            AppTab::Keys => self.board.controls(ui, &self.coordinator),
+            AppTab::Hardware => {
+                device_status::controls(
+                    ui,
+                    &mut self.coordinator,
+                    &mut self.sleep_seconds,
+                    &mut self.reduce,
+                    &mut self.status_message,
+                );
+                self.preferences.controls(ui, self.reduce);
+            }
         });
     }
 
     fn preview(&mut self, ui: &mut egui::Ui, stacked: bool) {
+        if self.current_tab == AppTab::Keys {
+            self.board.stage(ui, &mut self.canvas_state);
+            return;
+        }
         let s = &self.effects_state.current_settings;
         let audio = self.audio_worker.state();
         let paint = self.current_tab == AppTab::CustomCanvas;
@@ -263,6 +279,7 @@ impl Ak820App {
                 },
             ),
             AppTab::CustomCanvas => ("Paint", "Click keys or drag to select a group"),
+            AppTab::Keys => unreachable!(),
             AppTab::Hardware => ("AJAZZ AK820 Max", "75% mechanical keyboard"),
         };
         let limit = if device {
@@ -293,7 +310,7 @@ impl Ak820App {
         ui.add_space(space);
         if !stacked {
             ui.vertical_centered(|ui| {
-                ui.label(egui::RichText::new(heading).font(semibold(28.)));
+                ui.label(egui::RichText::new(tr(heading)).font(semibold(28.)));
                 ui.add_space(-6.);
                 caption(ui, description);
             });
@@ -405,6 +422,7 @@ fn battery(ui: &mut egui::Ui, level: u8) {
 
 impl eframe::App for Ak820App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.preferences.handle_close(ctx, _frame);
         self.coordinator.sync();
         if let Some(party) = &mut self.party {
             if party.show(
@@ -479,6 +497,11 @@ impl eframe::App for Ak820App {
             });
         }
         self.toolbar(ctx);
+        if self.current_tab == AppTab::Keys {
+            self.board.poll(&self.coordinator, &mut self.sleep_seconds);
+        } else {
+            self.board.stop_recording();
+        }
         if !self.reduce && self.transition.x < 0.999 {
             self.transition
                 .step(1., ctx.input(|i| i.stable_dt.min(0.05)));
@@ -513,7 +536,7 @@ impl eframe::App for Ak820App {
                         egui::Frame::none()
                             .inner_margin(if narrow { 14. } else { 32. })
                             .show(ui, |ui| {
-                                if narrow {
+                                if narrow && self.current_tab != AppTab::Keys {
                                     egui::CollapsingHeader::new("Keyboard preview")
                                         .default_open(true)
                                         .show_unindented(ui, |ui| self.preview(ui, true));

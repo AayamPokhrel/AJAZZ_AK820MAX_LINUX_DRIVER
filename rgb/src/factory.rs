@@ -135,7 +135,22 @@ pub(crate) fn render(
                 let spiral = angle * 2. + radius / 5. - t * 0.9;
                 (spiral, (0.5 + 0.5 * (TAU * spiral).cos()).powi(2))
             }
-            EffectMode::NeonStream => (t * 0.2 + key.col as f32 * 0.05, 1.),
+            EffectMode::RetroSnake => {
+                let across = if key.row % 2 == 0 { x + 8. } else { 8. - x };
+                let tail = (t * 26. - (key.row as f32 * 16. + across)).rem_euclid(96.);
+                (tail / 26. + t * 0.17, (1. - tail / 30.).max(0.))
+            }
+            EffectMode::NeonStream => {
+                let wave = x / 16. - t * 0.28;
+                (
+                    wave,
+                    if solid.is_some() {
+                        0.6 + 0.4 * (wave * TAU).cos()
+                    } else {
+                        1.
+                    },
+                )
+            }
             _ => (t * 0.2 + key.rect.center_x() / 600., 1.),
         };
         let base = solid.unwrap_or_else(|| Color::from_hsv(hue, 1., 1.));

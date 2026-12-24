@@ -105,13 +105,22 @@ impl Default for CustomCanvasSavedConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DeviceSavedConfig {
     pub sleep_minutes: u8,
+    #[serde(default)]
+    pub sleep_extra_30s: bool,
     pub debounce_ms: u8,
+}
+
+impl DeviceSavedConfig {
+    pub fn sleep_seconds(&self) -> u16 {
+        u16::from(self.sleep_minutes) * 60 + u16::from(self.sleep_extra_30s) * 30
+    }
 }
 
 impl Default for DeviceSavedConfig {
     fn default() -> Self {
         Self {
             sleep_minutes: 5,
+            sleep_extra_30s: false,
             debounce_ms: 4,
         }
     }

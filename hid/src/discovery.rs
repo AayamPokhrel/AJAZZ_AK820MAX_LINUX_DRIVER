@@ -63,6 +63,8 @@ pub struct DiscoveredDevice {
     pub devnode: String,
     pub vendor_id: u16,
     pub product_id: u16,
+    #[serde(default)]
+    pub firmware: Option<u16>,
     pub bus_type: u16,
     pub device_name: String,
     pub interface: Option<u32>,
@@ -273,6 +275,12 @@ pub fn enumerate_devices() -> Vec<DiscoveredDevice> {
             devnode,
             vendor_id: vid,
             product_id: pid,
+            firmware: fs::canonicalize(&dev_path).ok().and_then(|p| {
+                p.ancestors().find_map(|dir| {
+                    let raw = fs::read_to_string(dir.join("bcdDevice")).ok()?;
+                    u16::from_str_radix(raw.trim(), 16).ok()
+                })
+            }),
             bus_type: bus,
             device_name: hid_name,
             interface,

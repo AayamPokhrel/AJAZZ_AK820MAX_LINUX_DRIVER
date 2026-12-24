@@ -30,3 +30,25 @@ fn test_fft_silence_gate() {
     assert_eq!(levels.iter().sum::<f32>(), 0.0, "Silence should produce all zeros");
     assert_eq!(analyzer.energy, 0.0);
 }
+
+#[test]
+fn added_keyboard_styles_react_to_sound_and_roundtrip() {
+    use ajazz_audio::{MusicRenderer,VisualizerStyle};
+    let mut analyzer=SpectrumAnalyzer::new(48000,1.);
+    let input:Vec<_>=(0..FFT_SIZE).map(|i| {
+        (0..16).map(|b| (i as f32*(0.016 * 1.55f32.powi(b))).sin()*0.25).sum::<f32>()
+    }).collect();
+    let mut frames=vec![];
+    for name in ["snow","voice","stream","pearls","mountains"]{
+        let style=VisualizerStyle::from_name(name).unwrap();
+        assert_eq!(style.name(),name);
+        let mut renderer=MusicRenderer::new(style,None);
+        let quiet=SpectrumAnalyzer::new(48000,1.);
+        assert!(renderer.render(&quiet,0.016).iter().all(|c|c.r.max(c.g).max(c.b)<=8),"{name}");
+        analyzer.update(&input);
+        let frame=renderer.render(&analyzer,0.016);
+        assert!(frame.iter().any(|c|c.r.max(c.g).max(c.b)>64),"{name}");
+        assert!(!frames.contains(&frame));
+        frames.push(frame);
+    }
+}

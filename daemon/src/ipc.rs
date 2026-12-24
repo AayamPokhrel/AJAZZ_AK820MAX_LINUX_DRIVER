@@ -34,6 +34,7 @@ pub fn default_pipe_name() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload")]
 pub enum DaemonRequest {
+    Board(ajazz_hid::board::BoardRequest),
     Ping,
     GetStatus,
     GetDevices,
@@ -90,6 +91,7 @@ pub enum DaemonRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", content = "data")]
 pub enum DaemonResponse {
+    Board(ajazz_hid::board::Board),
     MusicFrame {
         colors: Vec<ajazz_rgb::color::Color>,
         levels: [f32; ajazz_audio::AUDIO_BANDS],

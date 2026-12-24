@@ -727,11 +727,6 @@ impl DaemonState {
             }
         }
 
-        // Apply saved sleep timeout
-        let sleep_mins = self.persistent_config.device.sleep_minutes;
-        if let Ok(dev) = self.ensure_device() {
-            let _ = dev.set_sleep_timeout(sleep_mins);
-        }
     }
 }
 
@@ -935,13 +930,14 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
                 || st.typing_active.load(Ordering::SeqCst)
                 || st.factory_stream.as_ref().is_some_and(|stream| !stream.worker.is_finished())
             {
-                let cached = DeviceStatus {
-                    battery_percentage: Some(100),
-                    power_state: PowerState::FullyCharged,
-                    is_charging: true,
+                // Polling interrupts live RGB. No battery reading is available here.
+                let unavailable = DeviceStatus {
+                    battery_percentage: None,
+                    power_state: PowerState::Unknown,
+                    is_charging: false,
                     raw: vec![],
                 };
-                return DaemonResponse::Status(cached);
+                return DaemonResponse::Status(unavailable);
             }
             match st.ensure_device() {
                 Ok(dev) => match dev.status() {
@@ -1448,18 +1444,37 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
             }
         }
 
+        DaemonRequest::Board(request) => {
+            use ajazz_hid::board::BoardRequest;
+            let show = matches!(request, BoardRequest::ShowPaint);
+            let applying = matches!(request, BoardRequest::Apply { .. });
+            if show { st.stop_all_streaming(); }
+            match st.ensure_device().and_then(|dev| dev.board(request)) {
+                Ok(board) => {
+                    if applying {
+                        st.persistent_config.device.sleep_minutes = (board.sleep_secs / 60) as u8;
+                        st.persistent_config.device.sleep_extra_30s = board.sleep_secs % 60 == 30;
+                        st.persistent_config.device.debounce_ms = board.debounce;
+                        let _ = st.persistent_config.save();
+                    }
+                    DaemonResponse::Board(board)
+                }
+                Err(e) => DaemonResponse::Error { message: e.to_string() },
+            }
+        }
         DaemonRequest::GetConfig => {
             DaemonResponse::Config(st.persistent_config.clone())
         }
 
         DaemonRequest::SetSleep { minutes } => {
-            st.persistent_config.device.sleep_minutes = minutes;
-            let _ = st.persistent_config.save();
             match st.ensure_device() {
                 Ok(dev) => match dev.set_sleep_timeout(minutes) {
-                    Ok(_) => DaemonResponse::Ok {
-                        message: format!("Set sleep timeout to {} min", minutes),
-                    },
+                    Ok(_) => {
+                        st.persistent_config.device.sleep_minutes = minutes;
+                        st.persistent_config.device.sleep_extra_30s = false;
+                        let _ = st.persistent_config.save();
+                        DaemonResponse::Ok { message: format!("Set sleep timeout to {} min", minutes) }
+                    }
                     Err(e) => {
                         st.device = None;
                         DaemonResponse::Error {

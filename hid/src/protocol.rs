@@ -81,7 +81,7 @@ pub fn parse_shinetek_status(resp: &[u8]) -> Option<DeviceStatus> {
     let (power_state, is_charging) = match resp[6] {
         1 => (PowerState::Charging, true),
         2 => (PowerState::OnBattery, false),
-        3 => (PowerState::FullyCharged, true),
+        3 => (PowerState::FullyCharged, false),
         _ => (PowerState::Unknown, false),
     };
 
@@ -171,7 +171,7 @@ pub fn parse_bycombo_status(feature_buf: &[u8]) -> Option<DeviceStatus> {
     let (power_state, is_charging) = match feature_buf[2] {
         1 => (PowerState::Charging, true),
         2 => (PowerState::OnBattery, false),
-        3 => (PowerState::FullyCharged, true),
+        3 => (PowerState::FullyCharged, false),
         _ => (PowerState::Unknown, false),
     };
 
@@ -307,46 +307,3 @@ pub fn bycombo_wired_get_matrix_request() -> Vec<u8> {
 pub fn bycombo_wired_matrix_packet(matrix: &[Color; TOTAL_LEDS]) -> Vec<u8> {
     bycombo_wired_live_music_packet(matrix)
 }
-
-
-/// Request device configuration dump via Report ID 6 GetCfg (0x83)
-pub fn bycombo_wired_get_cfg_request() -> Vec<u8> {
-    let mut req = vec![0u8; 520];
-    req[0] = 0x06;
-    req[1] = 0x83; // GetCfg (0x80 | 0x03)
-    req[2] = 0x02; // Read
-    req[4] = 0x01; // 1 chunk
-    req[6] = 0x14; // 20 bytes
-    req
-}
-
-/// Build full Report ID 6 SetCfg packet (520 bytes) for BY-COMBO Wired mode
-/// 1:1 vendor implementation from CDevG5KB::AccessData & CDevG5KB::SetCfg
-pub fn bycombo_wired_set_cfg_packet(current_cfg: Option<&[u8]>, sleep_minutes: u8) -> Vec<u8> {
-    let mut pkt = vec![0u8; 520];
-    pkt[0] = 0x06; // Report ID 6
-    pkt[1] = 0x03; // cmd = 0x03 (SetCfg)
-    pkt[2] = 0x01; // nOper = 1 (Write)
-    pkt[3] = 0x00;
-    pkt[4] = 0x01; // total_chunks = 1
-    pkt[5] = 0x00; // chunk_index = 0
-    pkt[6] = 0x14; // len lo = 20
-    pkt[7] = 0x00; // len hi = 0
-
-    let payload = &mut pkt[8..28];
-    if let Some(existing) = current_cfg {
-        let copy_len = existing.len().min(20);
-        payload[..copy_len].copy_from_slice(&existing[..copy_len]);
-    }
-
-    let sleep_secs: u16 = (sleep_minutes as u16) * 60;
-    payload[2] = (sleep_secs & 0xFF) as u8;
-    payload[3] = ((sleep_secs >> 8) & 0xFF) as u8;
-
-    // Vendor magic trailer at bytes 18..20
-    payload[18] = 0x5A;
-    payload[19] = 0xA5;
-
-    pkt
-}
-

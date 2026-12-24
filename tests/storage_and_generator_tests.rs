@@ -50,7 +50,7 @@ fn test_effect_mode_hardware_id_mappings() {
         (Static, 1, true), (Breathing, 2, true), (Spectrum, 3, false),
         (Ejection, 4, true), (Rain, 5, true), (Kaleidoscope, 6, true),
         (Ripple, 7, true), (Starry, 8, true), (KeyBreathing, 12, true),
-        (SineWave, 13, true), (Windmill, 15, false),
+        (RetroSnake, 10, true), (NeonStream, 11, true), (SineWave, 13, true), (Windmill, 15, false),
         (TopBottom, 16, false), (Cross, 17, false),
     ] {
         assert_eq!(mode.mode_id(), id);
@@ -275,4 +275,17 @@ fn masked_storm_and_scroll_stream_animated_frames_at_every_speed() {
         }
     }
     assert!(!EffectMode::Static.requires_daemon());
+}
+
+#[test]
+fn sleep_time_preserves_half_minutes_and_loads_old_preferences() {
+    let old: ajazz_rgb::DeviceSavedConfig =
+        serde_json::from_str(r#"{"sleep_minutes":5,"debounce_ms":2}"#).unwrap();
+    assert_eq!(old.sleep_seconds(), 300);
+    let mut device = old;
+    device.sleep_minutes = 0;
+    device.sleep_extra_30s = true;
+    let json = serde_json::to_string(&device).unwrap();
+    let loaded: ajazz_rgb::DeviceSavedConfig = serde_json::from_str(&json).unwrap();
+    assert_eq!(loaded.sleep_seconds(), 30);
 }
