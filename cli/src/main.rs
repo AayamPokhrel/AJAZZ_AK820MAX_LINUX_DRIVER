@@ -79,7 +79,7 @@ enum Commands {
 
     #[command(about = "Start audio-reactive music RGB visualization (Desktop Audio Loopback by default)")]
     Music {
-        #[arg(short, long, default_value = "spectrum", help = "Style: spectrum, pulse, wave, passion, matrix")]
+        #[arg(short, long, default_value = "spectrum", help = "Style: spectrum, pulse, wave, passion, matrix, snow, voice, stream, pearls, mountains, cymatics, ripple-tank, aurora, oscilloscope, sonar, synapse")]
         style: String,
         #[arg(short, long, help = "Optional custom color tint (hex or name)")]
         color: Option<String>,

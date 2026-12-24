@@ -2,7 +2,7 @@ use crate::audio_worker::AudioVisualizerState;
 use crate::ipc::{ConnectionMode, DaemonResponse, HardwareCoordinator};
 use ajazz_audio::{
     capture::AudioTap,
-    reaction::{Reaction, ReactionAnalyzer},
+    reaction::{MusicalFeatures, Reaction, ReactionAnalyzer},
     AUDIO_BANDS,
 };
 use ajazz_rgb::{color::Color, layout::KEYS};
@@ -15,18 +15,18 @@ mod scenes;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Graphic {
     Chaos,
+    Chaos2,
     Silk,
     Horizon,
     Warp,
-    Bloom,
 }
 
 pub const GRAPHICS: &[(Graphic, &str)] = &[
     (Graphic::Chaos, "Chaos"),
+    (Graphic::Chaos2, "Chaos2"),
     (Graphic::Silk, "Silk"),
     (Graphic::Horizon, "Horizon"),
     (Graphic::Warp, "Warp"),
-    (Graphic::Bloom, "Bloom"),
 ];
 
 impl Graphic {
@@ -51,9 +51,13 @@ pub struct PartyView {
     was_fullscreen: bool,
     controls_until: f64,
     motion: Motion,
+    chaos2: ClassicMotion,
+    classic: ClassicMotion,
     input: Option<VisualInput>,
     last_reply: f64,
     palette: Palette,
+    chaos2_palette: Palette,
+    classic_palette: Palette,
     pending: Option<Receiver<DaemonResponse>>,
     remote: Option<AudioVisualizerState>,
     retry_at: f64,
@@ -63,14 +67,80 @@ struct VisualInput {
     tap: AudioTap,
     analyzer: ReactionAnalyzer,
     samples: Vec<f32>,
+    sensitivity: f32,
+    noise_gate: f32,
 }
 
 impl VisualInput {
-    fn read(&mut self) -> Reaction {
-        if self.tap.read_new(&mut self.samples) {
-            self.analyzer.reset();
+    fn read(&mut self, sensitivity: f32, noise_gate: f32, dt: f32) -> MusicalFeatures {
+        if (sensitivity - self.sensitivity).abs() > 1e-4
+            || (noise_gate - self.noise_gate).abs() > 1e-4
+        {
+            self.sensitivity = sensitivity;
+            self.noise_gate = noise_gate;
+            self.analyzer.set_params(sensitivity, noise_gate);
         }
-        self.analyzer.process(&self.samples)
+        match self.tap.read_new_status(&mut self.samples) {
+            ajazz_audio::capture::TapStatus::Ok => {
+                if self.samples.is_empty() {
+                    self.analyzer.advance_clock(dt)
+                } else {
+                    self.analyzer.process_features(&self.samples)
+                }
+            }
+            ajazz_audio::capture::TapStatus::Silence => {
+                self.analyzer.decay_silence(dt);
+                self.analyzer.process_features(&[])
+            }
+            ajazz_audio::capture::TapStatus::Discontinuity => {
+                self.analyzer.soft_reset();
+                self.analyzer.process_features(&self.samples)
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct ClassicMotion {
+    phase: f32,
+    pulse: f32,
+    energy: f32,
+    kick: f32,
+    levels: [f32; AUDIO_BANDS],
+}
+
+impl ClassicMotion {
+    // Chaos2 uses the original bass threshold and slow meters.
+    fn update_ball(&mut self, audio: &ajazz_audio::spectrum::ClassicMeters, dt: f32) {
+        self.energy = audio.levels.iter().sum::<f32>() / AUDIO_BANDS as f32;
+        self.phase += dt * (0.26 + self.energy * 1.8);
+        self.pulse = if audio.bass_jump {
+            1.0
+        } else {
+            self.pulse * (-7.0 * dt).exp()
+        };
+        self.kick = audio.bass * 0.72 + self.pulse * 0.28;
+        self.levels = audio.levels;
+    }
+
+    // Interpolate fast attack envelopes at the display refresh rate.
+    fn update(&mut self, dynamics: ajazz_audio::spectrum::Dynamics, dt: f32) {
+        let bands = dynamics.bands;
+        let impact = dynamics.hit;
+        let follow = 1. - (-42. * dt).exp();
+        for (level, target) in self.levels.iter_mut().zip(bands) {
+            *level += (target - *level) * follow;
+        }
+        self.pulse = if impact > self.pulse {
+            self.pulse + (impact - self.pulse) * follow
+        } else {
+            impact.max(self.pulse * (-8. * dt).exp())
+        };
+        let bass = self.levels[..4].iter().copied().fold(0_f32, f32::max);
+        let rms = (self.levels.iter().map(|x| x * x).sum::<f32>() / AUDIO_BANDS as f32).sqrt();
+        self.energy = (1.45 * rms + 0.19 * self.pulse).min(1.);
+        self.kick = (0.36 * bass + 1.12 * self.pulse).min(1.);
+        self.phase += dt * (0.045 + 1.9 * self.energy + 3.4 * self.pulse);
     }
 }
 
@@ -79,22 +149,51 @@ struct Motion {
     layers: Reaction,
     mid_phase: f32,
     high_phase: f32,
+    guitar_phase: f32,
+    vocal_phase: f32,
     phase: f32,
     energy: f32,
     kick: f32,
+    guitar: f32,
+    vocal: f32,
+    guitar_trigger: f32,
 }
 
 impl Motion {
-    fn react(&mut self, input: Reaction, dt: f32) {
-        // Attacks land on the first available display frame. Only smooth the
-        // sustained movement, and let the sample clock release each accent.
+    fn react_features(&mut self, features: MusicalFeatures, dt: f32) {
+        self.react_inner(
+            features.reaction(),
+            features.beat.max(features.kick),
+            (features.guitar, features.vocal),
+            features.guitar_hit,
+            dt,
+        );
+    }
+
+    fn react_inner(
+        &mut self,
+        input: Reaction,
+        beat_drive: f32,
+        (guitar_drive, vocal_drive): (f32, f32),
+        guitar_hit: bool,
+        dt: f32,
+    ) {
+        self.guitar_trigger = if guitar_hit { guitar_drive.max(0.65) } else { 0.0 };
         self.layers = input;
-        self.kick = (0.27 * input.bass + 0.85 * input.kick).min(1.);
-        let body = 0.45 * input.bass + 0.4 * input.mids + 0.15 * input.highs;
-        self.energy += (body - self.energy) * (1. - (-dt * 18.).exp());
-        self.phase += dt * (0.06 + 1.3 * self.energy + 4.4 * input.kick);
-        self.mid_phase += dt * (0.17 + 3.7 * input.mids + 1.8 * input.snap);
-        self.high_phase += dt * (0.3 + 4. * input.highs + 8. * input.sparkle);
+
+        // Tier 1 Beat dominates structural motion; Chaos-level responsive energy across all bands.
+        self.kick = (0.10 * input.bass.powf(1.5) + 0.94 * beat_drive).min(1.0);
+        let mid_body = input.bands[3..11].iter().copied().fold(0.0f32, f32::max);
+        self.guitar = guitar_drive.max(mid_body * 0.65).clamp(0.0, 1.0);
+        self.vocal = vocal_drive.clamp(0.0, 1.0);
+        let spec_body = (0.45 * input.bass + 0.40 * input.mids + 0.15 * input.highs).powf(1.1);
+        let body = (0.50 * self.kick + 0.34 * self.guitar + 0.16 * self.vocal).max(spec_body * 0.78);
+        self.energy += (body - self.energy) * (1. - (-dt * 22.).exp());
+        self.phase += dt * (0.06 + 1.25 * self.energy + 5.2 * self.kick);
+        self.mid_phase += dt * (0.15 + 3.8 * self.guitar + 1.6 * input.snap);
+        self.guitar_phase += dt * (0.12 + 3.6 * self.guitar + 2.2 * self.guitar_trigger);
+        self.vocal_phase += dt * (0.08 + 2.8 * self.vocal);
+        self.high_phase += dt * (0.28 + 3.6 * input.highs + 8.5 * input.sparkle);
     }
 
     // Keep the spectrum moving if a source is starting without a tap.
@@ -104,7 +203,7 @@ impl Motion {
             None => (audio.levels, if audio.beat_detected { 1. } else { 0. }),
         };
         let peak = |range: &[f32]| range.iter().copied().fold(0_f32, f32::max);
-        self.react(
+        self.react_inner(
             Reaction {
                 bands,
                 bass: peak(&bands[..3]),
@@ -114,6 +213,9 @@ impl Motion {
                 snap: impact * peak(&bands[8..12]),
                 sparkle: impact * peak(&bands[12..]),
             },
+            impact,
+            (peak(&bands[4..9]), 0.0),
+            false,
             dt,
         );
     }
@@ -127,13 +229,19 @@ impl PartyView {
             was_fullscreen,
             controls_until: ctx.input(|i| i.time) + 2.5,
             motion: Motion::default(),
+            chaos2: ClassicMotion::default(),
+            classic: ClassicMotion::default(),
             input: tap.map(|tap| VisualInput {
                 analyzer: ReactionAnalyzer::new(tap.sample_rate, sensitivity, noise_gate),
                 samples: Vec::with_capacity(tap.sample_rate as usize / 20),
                 tap,
+                sensitivity,
+                noise_gate,
             }),
             last_reply: 0.,
             palette: [Color::BLACK; ZONES],
+            chaos2_palette: [Color::BLACK; ZONES],
+            classic_palette: [Color::BLACK; ZONES],
             pending: None,
             remote: None,
             retry_at: 0.0,
@@ -190,6 +298,8 @@ impl PartyView {
         local: AudioVisualizerState,
         coordinator: &HardwareCoordinator,
         graphic: &mut Graphic,
+        sensitivity: f32,
+        noise_gate: f32,
     ) -> bool {
         let over_controls = ctx.is_pointer_over_area();
         let (now, dt, moved, exit, next) = ctx.input(|i| {
@@ -229,27 +339,52 @@ impl PartyView {
             .filter(|_| now - self.last_reply < 0.12)
             .unwrap_or(&local);
         if let Some(input) = &mut self.input {
-            self.motion.react(input.read(), dt);
+            let features = input.read(sensitivity, noise_gate, dt);
+            self.motion.react_features(features, dt);
         } else {
             self.motion.update(&local, dt);
         }
+        self.chaos2.update_ball(&local.classic, dt);
+        self.classic.update(local.classic.dynamics, dt);
+
         let colors = keyboard_palette(audio);
+        let raw_colors = raw_keyboard_palette(audio);
+        let classic_colors = extract_zone_palette(&local.classic_frame, false);
         let blend = 1.0 - (-48.0 * dt).exp();
-        for (old, new) in self.palette.iter_mut().zip(colors) {
-            *old = old.lerp(new, blend);
+        let classic_blend = 1.0 - (-24.0 * dt).exp();
+        for (i, new_raw) in raw_colors.into_iter().enumerate() {
+            self.palette[i] = self.palette[i].lerp(colors[i], blend);
+            self.chaos2_palette[i] = self.chaos2_palette[i].lerp(new_raw, classic_blend);
+            self.classic_palette[i] = self.classic_palette[i].lerp(classic_colors[i], classic_blend);
         }
 
         let painter = ctx.layer_painter(egui::LayerId::background());
         let rect = ctx.screen_rect();
+        let (classic, classic_colors) = if *graphic == Graphic::Chaos2 {
+            (&self.chaos2, &self.chaos2_palette)
+        } else {
+            (&self.classic, &self.classic_palette)
+        };
         let scene = scenes::Scene {
             rect,
             colors: &self.palette,
+            classic_colors,
+            classic_hit: classic.pulse,
             phase: self.motion.phase,
             energy: self.motion.energy,
             kick: self.motion.kick,
+            beat: self.motion.kick,
+            guitar: self.motion.guitar,
+            vocal: self.motion.vocal,
+            guitar_phase: self.motion.guitar_phase,
+            vocal_phase: self.motion.vocal_phase,
             layers: self.motion.layers,
             mid_phase: self.motion.mid_phase,
             high_phase: self.motion.high_phase,
+            classic_phase: classic.phase,
+            classic_energy: classic.energy,
+            classic_kick: classic.kick,
+            classic_levels: classic.levels,
         };
         scene.paint(&painter, *graphic);
 
@@ -268,7 +403,7 @@ impl PartyView {
                             crate::theme::segment(ui, "graphic", graphic, GRAPHICS);
                             ui.vertical_centered(|ui| {
                                 ui.label(
-                                    egui::RichText::new("Switch with arrow keys or 1–5")
+                                    egui::RichText::new("Switch with arrow keys or 1â€“5")
                                         .size(12.)
                                         .color(Color32::from_gray(215)),
                                 );
@@ -298,20 +433,29 @@ impl PartyView {
     }
 }
 
-// Favor saturated keys over white peak markers. Spread neighboring hues into
-// unlit zones so sparse effects can still illuminate the whole display.
-fn keyboard_palette(audio: &AudioVisualizerState) -> Palette {
+// Extract RGB hues from the keyboard's 10 audio zones; optionally normalize peaks to
+// full club-RGB brightness while preserving exact hue ratios.
+fn extract_zone_palette(frame: &[Color; ajazz_rgb::layout::TOTAL_LEDS], normalize: bool) -> Palette {
     let mut colors = [Color::BLACK; ZONES];
     let mut scores = [0; ZONES];
     for key in KEYS {
-        let c = audio.frame[key.hw_idx];
+        let c = frame[key.hw_idx];
         let max = c.r.max(c.g).max(c.b);
         let chroma = max - c.r.min(c.g).min(c.b);
         let score = u16::from(max) + 3 * u16::from(chroma);
         let zone = key.audio_band;
         if max > 8 && score > scores[zone] {
             scores[zone] = score;
-            colors[zone] = c;
+            colors[zone] = if normalize {
+                let norm = 255.0 / max as f32;
+                Color::new(
+                    (c.r as f32 * norm).round().min(255.0) as u8,
+                    (c.g as f32 * norm).round().min(255.0) as u8,
+                    (c.b as f32 * norm).round().min(255.0) as u8,
+                )
+            } else {
+                c
+            };
         }
     }
     std::array::from_fn(|i| {
@@ -320,6 +464,14 @@ fn keyboard_palette(audio: &AudioVisualizerState) -> Palette {
             .min_by_key(|&j| j.abs_diff(i))
             .map_or(Color::new(12, 20, 40), |j| colors[j])
     })
+}
+
+fn keyboard_palette(audio: &AudioVisualizerState) -> Palette {
+    extract_zone_palette(&audio.frame, true)
+}
+
+fn raw_keyboard_palette(audio: &AudioVisualizerState) -> Palette {
+    extract_zone_palette(&audio.frame, false)
 }
 
 fn sample(colors: &Palette, t: f32) -> Color {
@@ -421,11 +573,19 @@ fn bar(
     }
 }
 
-fn paint_ball(p: &Painter, rect: Rect, colors: &Palette, levels: &[f32; AUDIO_BANDS], kick: f32) {
+pub(super) fn paint_ball_with(
+    p: &Painter,
+    rect: Rect,
+    colors: &Palette,
+    levels: &[f32; AUDIO_BANDS],
+    kick: f32,
+    base_ratio: f32,
+    kick_ratio: f32,
+) {
     const BARS: usize = AUDIO_BANDS * 6;
     let center = rect.center();
     let size = rect.size().min_elem();
-    let radius = size * (0.126 + 0.081 * kick);
+    let radius = size * (base_ratio + kick_ratio * kick);
     p.circle_filled(center, radius, Color32::from_black_alpha(218));
     let mut bars = Mesh::default();
     let mut glow = Mesh::default();
@@ -471,6 +631,11 @@ fn paint_ball(p: &Painter, rect: Rect, colors: &Palette, levels: &[f32; AUDIO_BA
 }
 
 #[cfg(test)]
+fn paint_ball(p: &Painter, rect: Rect, colors: &Palette, levels: &[f32; AUDIO_BANDS], kick: f32) {
+    paint_ball_with(p, rect, colors, levels, kick, 0.126, 0.081);
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -480,6 +645,10 @@ mod tests {
         for fps in [30, 60, 90] {
             let mut analyzer = SpectrumAnalyzer::new(48000, 0.5);
             let mut motion = Motion::default();
+            let mut meters = ajazz_audio::spectrum::ClassicMeters::default();
+            let mut restored = ClassicMotion::default();
+            let mut restored_peaks = [0_f32; 4];
+            let mut restored_valley = 0_f32;
             let mut hits = 0;
             let mut peak = 0_f32;
             let mut valley = 0_f32;
@@ -494,7 +663,16 @@ mod tests {
                     };
                     0.22 * (TAU * 440. * t).sin() + (0.09 + kick * 0.55) * (TAU * 88. * t).sin()
                 });
-                analyzer.update_with_dt(&pcm, 1. / fps as f32);
+                let dt = 1. / fps as f32;
+                analyzer.update_with_meters(&pcm, dt, Some(&mut meters));
+                restored.update(meters.dynamics, dt);
+                if frame >= fps {
+                    let beat = ((frame - fps) * 2 / fps) as usize;
+                    restored_peaks[beat] = restored_peaks[beat].max(restored.kick);
+                    if time % 0.5 > 0.4 {
+                        restored_valley = restored_valley.max(restored.kick);
+                    }
+                }
                 let audio = AudioVisualizerState {
                     dynamics: Some(analyzer.dynamics),
                     ..Default::default()
@@ -511,11 +689,34 @@ mod tests {
                 }
             }
             assert_eq!(hits, 4, "{fps} fps");
+            for peak in restored_peaks {
+                assert!(
+                    peak - restored_valley > 0.55,
+                    "Silk/Horizon/Warp at {fps} fps, peak {peak}, valley {restored_valley}"
+                );
+            }
             assert!(
                 peak - valley > 0.55,
                 "{fps} fps, peak {peak}, valley {valley}"
             );
         }
+    }
+
+    #[test]
+    fn chaos2_uses_only_the_original_meter_pulse() {
+        let mut meters = ajazz_audio::spectrum::ClassicMeters::default();
+        meters.levels = [0.5; AUDIO_BANDS];
+        meters.bass_jump = true;
+        meters.bass = 0.4;
+        let mut motion = ClassicMotion::default();
+        motion.update_ball(&meters, 0.02);
+        assert_eq!(motion.energy, 0.5);
+        assert_eq!(motion.levels, meters.levels);
+        assert_eq!(motion.phase, 0.02 * (0.26 + 0.5 * 1.8));
+        assert_eq!(motion.kick, 0.4 * 0.72 + 0.28);
+        meters.bass_jump = false;
+        motion.update_ball(&meters, 0.02);
+        assert!((motion.pulse - (-0.14_f32).exp()).abs() < 1e-6);
     }
 
     #[test]
@@ -531,7 +732,7 @@ mod tests {
             selected = selected.shortcut(Key::ArrowRight).unwrap();
         }
         assert_eq!(selected, Graphic::Chaos);
-        assert_eq!(selected.shortcut(Key::ArrowLeft), Some(Graphic::Bloom));
+        assert_eq!(selected.shortcut(Key::ArrowLeft), Some(Graphic::Warp));
         assert_eq!(selected.shortcut(Key::Escape), None);
     }
 
@@ -546,9 +747,15 @@ mod tests {
                 let scene = scenes::Scene {
                     rect,
                     colors: &keyboard_palette(&audio),
+                    classic_colors: &raw_keyboard_palette(&audio),
                     phase: 1.4,
                     energy: volume,
                     kick: volume,
+                    beat: volume,
+                    guitar: volume,
+                    vocal: volume,
+                    guitar_phase: 1.1,
+                    vocal_phase: 0.8,
                     layers: Reaction {
                         bass: volume,
                         mids: volume,
@@ -560,6 +767,11 @@ mod tests {
                     },
                     mid_phase: 1.1,
                     high_phase: 0.9,
+                    classic_phase: 1.4,
+                    classic_energy: volume,
+                    classic_kick: volume,
+                    classic_hit: volume,
+                    classic_levels: [volume; AUDIO_BANDS],
                 };
                 let output = ctx.run(
                     egui::RawInput {
@@ -600,21 +812,38 @@ mod tests {
     }
 
     #[test]
-    fn every_scene_moves_different_geometry_for_each_layer() {
+    fn chaos_and_restored_scenes_drive_distinct_geometry() {
         let ctx = Context::default();
         let rect = Rect::from_min_size(egui::Pos2::ZERO, vec2(1280., 720.));
-        let render = |graphic, layers: Reaction| {
-            // Hold time, overall energy and keyboard colors constant. A global
-            // brightness flash cannot pass this geometry comparison.
+        let render = |graphic, beat: f32, guitar: f32, vocal: f32, snap: f32, sparkle: f32| {
+            let layers = Reaction {
+                kick: beat,
+                mids: guitar,
+                snap,
+                sparkle,
+                bands: [guitar.max(sparkle); AUDIO_BANDS],
+                ..Default::default()
+            };
             let scene = scenes::Scene {
                 rect,
                 colors: &[Color::CYAN; ZONES],
-                kick: layers.kick,
+                classic_colors: &[Color::CYAN; ZONES],
+                kick: beat,
+                beat,
+                guitar,
+                vocal,
+                guitar_phase: 0.7,
+                vocal_phase: 0.5,
                 energy: 0.4,
                 phase: 0.9,
                 mid_phase: 0.7,
                 high_phase: 0.4,
                 layers,
+                classic_phase: 0.9,
+                classic_energy: 0.4,
+                classic_kick: beat,
+                classic_hit: beat,
+                classic_levels: [beat; AUDIO_BANDS],
             };
             let result = ctx.run(
                 egui::RawInput {
@@ -632,42 +861,41 @@ mod tests {
             }
             positions
         };
-        for &(graphic, name) in GRAPHICS {
-            let baseline = render(graphic, Reaction::default());
-            let mut moved = vec![];
-            for layer in [
-                Reaction {
-                    kick: 1.,
-                    ..Default::default()
-                },
-                Reaction {
-                    mids: 1.,
-                    ..Default::default()
-                },
-                Reaction {
-                    snap: 1.,
-                    ..Default::default()
-                },
-                Reaction {
-                    sparkle: 1.,
-                    ..Default::default()
-                },
-            ] {
-                let positions = render(graphic, layer);
-                let changed: Vec<_> = positions
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, p)| {
-                        (baseline.get(i).is_none_or(|b| p.distance(*b) > 0.5)).then_some(i)
-                    })
-                    .collect();
-                assert!(changed.len() > 24, "{name} failed to move for {layer:?}");
-                assert!(
-                    !moved.contains(&changed),
-                    "{name} reused the same geometry for {layer:?}"
-                );
-                moved.push(changed);
-            }
+
+        // Current Chaos keeps separate geometry per independent musical layer.
+        let baseline = render(Graphic::Chaos, 0., 0., 0., 0., 0.);
+        let mut moved = vec![];
+        for (beat, guitar, vocal, snap, sparkle) in [
+            (1., 0., 0., 0., 0.),
+            (0., 1., 0., 0., 0.),
+            (0., 0., 1., 0., 0.),
+            (0., 0., 0., 1., 0.),
+            (0., 0., 0., 0., 1.),
+        ] {
+            let positions = render(Graphic::Chaos, beat, guitar, vocal, snap, sparkle);
+            let changed: Vec<_> = positions
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| {
+                    (baseline.get(i).is_none_or(|b| p.distance(*b) > 0.5)).then_some(i)
+                })
+                .collect();
+            assert!(changed.len() > 24, "Chaos failed to move for layer");
+            assert!(!moved.contains(&changed), "Chaos reused geometry");
+            moved.push(changed);
+        }
+
+        // The original scenes respond to their own meters and ignore Chaos accents.
+        for &(graphic, name) in &GRAPHICS[1..] {
+            let base = render(graphic, 0., 0., 0., 0., 0.);
+            assert!(base == render(graphic, 0., 1., 1., 1., 1.), "{name} picked up Chaos motion");
+            let on_beat = render(graphic, 1., 0., 0., 0., 0.);
+            let beat_moved = on_beat
+                .iter()
+                .enumerate()
+                .filter(|(i, p)| base.get(*i).is_none_or(|b| p.distance(*b) > 0.5))
+                .count();
+            assert!(beat_moved > 24, "{name} did not move on beat ({beat_moved})");
         }
     }
 

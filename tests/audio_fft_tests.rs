@@ -52,3 +52,102 @@ fn added_keyboard_styles_react_to_sound_and_roundtrip() {
         frames.push(frame);
     }
 }
+
+#[test]
+fn new_keyboard_styles_are_distinct_reactive_and_respect_silence() {
+    use ajazz_audio::{MusicRenderer, ReactionAnalyzer, VisualizerStyle};
+    let rate = 48000u32;
+    let mut analyzer = SpectrumAnalyzer::new(rate, 1.2);
+    let mut reaction = ReactionAnalyzer::new(rate, 1.2, 0.03);
+    // Synthesize a punchy kick + harmonic chord + crisp hi-hat burst.
+    let pcm: Vec<f32> = (0..FFT_SIZE * 2)
+        .map(|i| {
+            let t = i as f32 / rate as f32;
+            let kick = 0.55 * (-t * 18.0).exp() * (2.0 * std::f32::consts::PI * 82.0 * t).sin();
+            let chord = 0.16 * (2.0 * std::f32::consts::PI * 440.0 * t).sin()
+                + 0.14 * (2.0 * std::f32::consts::PI * 554.37 * t).sin()
+                + 0.12 * (2.0 * std::f32::consts::PI * 659.25 * t).sin();
+            let hat = if (i / 256) % 3 == 0 {
+                0.22 * (2.0 * std::f32::consts::PI * 9200.0 * t).sin()
+            } else {
+                0.0
+            };
+            kick + chord + hat
+        })
+        .collect();
+    let features = reaction.process_features(&pcm);
+    analyzer.sync_features(features);
+    analyzer.update_with_dt(&pcm[FFT_SIZE..], 0.016);
+
+    let mut frames = Vec::new();
+    for name in [
+        "cymatics",
+        "ripple-tank",
+        "aurora",
+        "oscilloscope",
+        "sonar",
+        "synapse",
+    ] {
+        let style = VisualizerStyle::from_name(name).expect(name);
+        assert_eq!(style.name(), name);
+
+        let mut quiet_renderer = MusicRenderer::new(style, None);
+        let quiet = SpectrumAnalyzer::new(rate, 1.0);
+        let quiet_frame = quiet_renderer.render(&quiet, 0.016);
+        assert!(
+            quiet_frame.iter().all(|c| c.r.max(c.g).max(c.b) <= 8),
+            "{name} glowed during silence: {:?}",
+            quiet_frame.iter().find(|c| c.r.max(c.g).max(c.b) > 8)
+        );
+
+        let mut renderer = MusicRenderer::new(style, None);
+        let mut last = quiet_frame;
+        for step in 0..8 {
+            if step == 4 {
+                let mut hit = features;
+                hit.snap = 0.9;
+                hit.sparkle = 0.85;
+                hit.kick = 0.9;
+                analyzer.sync_features(hit);
+            }
+            last = renderer.render(&analyzer, 0.016);
+        }
+        assert!(
+            last.iter().any(|c| c.r.max(c.g).max(c.b) > 70),
+            "{name} did not react vividly to audio"
+        );
+        assert!(
+            !frames.contains(&last),
+            "{name} produced an identical frame to another style"
+        );
+        frames.push(last);
+    }
+}
+
+#[test]
+fn ripple_tank_and_synapse_evolve_smoothly_across_frame_rates() {
+    use ajazz_audio::{MusicRenderer, ReactionAnalyzer, VisualizerStyle};
+    let rate = 48000u32;
+    let hit_pcm: Vec<f32> = (0..FFT_SIZE)
+        .map(|i| {
+            let t = i as f32 / rate as f32;
+            0.7 * (-t * 20.0).exp() * (2.0 * std::f32::consts::PI * 90.0 * t).sin()
+        })
+        .collect();
+    for style in [VisualizerStyle::RippleTank, VisualizerStyle::Synapse, VisualizerStyle::Sonar] {
+        let mut reaction = ReactionAnalyzer::new(rate, 1.2, 0.03);
+        let mut renderer = MusicRenderer::new(style, None);
+        let mut analyzer = SpectrumAnalyzer::new(rate, 1.2);
+        let f0 = reaction.process_features(&hit_pcm);
+        analyzer.sync_features(f0);
+        analyzer.update_with_dt(&hit_pcm, 1.0 / 60.0);
+        let frame_a = renderer.render(&analyzer, 1.0 / 60.0);
+        let mut frame_b = frame_a;
+        for _ in 0..10 {
+            let f_next = reaction.process_features(&[]);
+            analyzer.sync_features(f_next);
+            frame_b = renderer.render(&analyzer, 1.0 / 60.0);
+        }
+        assert_ne!(frame_a, frame_b, "{style:?} froze over time");
+    }
+}

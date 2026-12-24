@@ -1,5 +1,6 @@
 use ajazz_audio::capture::{AudioCapture, AudioSource};
-use ajazz_audio::spectrum::{AUDIO_BANDS, FFT_SIZE, SpectrumAnalyzer};
+use ajazz_audio::reaction::ReactionAnalyzer;
+use ajazz_audio::spectrum::{AUDIO_BANDS, ClassicMeters, FFT_SIZE, SpectrumAnalyzer};
 use ajazz_audio::visualizer::{MusicRenderer, VisualizerConfig};
 use ajazz_hid::AjazzDevice;
 use ajazz_rgb::color::Color;
@@ -14,6 +15,8 @@ use tracing::{error, info};
 pub struct AudioVisualizerState {
     pub is_active: bool,
     pub levels: [f32; AUDIO_BANDS],
+    pub classic: ClassicMeters,
+    pub classic_frame: [Color; TOTAL_LEDS],
     pub peaks: [f32; AUDIO_BANDS],
     pub bass: f32,
     pub beat_detected: bool,
@@ -27,6 +30,8 @@ impl Default for AudioVisualizerState {
         Self {
             is_active: false,
             levels: [0.0; AUDIO_BANDS],
+            classic: ClassicMeters::default(),
+            classic_frame: [Color::BLACK; TOTAL_LEDS],
             peaks: [0.0; AUDIO_BANDS],
             bass: 0.0,
             beat_detected: false,
@@ -163,12 +168,21 @@ impl AudioVisualizerWorker {
             );
 
             *tap.lock().unwrap() = Some(capture.tap());
+            let mut reaction_tap = capture.tap();
+            let mut reaction_pcm = Vec::with_capacity(capture.sample_rate() as usize / 20);
             let initial_cfg = config_clone.lock().unwrap().clone();
+            let mut reaction = ReactionAnalyzer::new(
+                capture.sample_rate(),
+                initial_cfg.sensitivity,
+                initial_cfg.noise_gate,
+            );
+            let mut classic = ClassicMeters::default();
             let mut analyzer = SpectrumAnalyzer::new(capture.sample_rate(), initial_cfg.sensitivity);
             analyzer.set_noise_gate(initial_cfg.noise_gate);
             analyzer.set_decay_speed(initial_cfg.decay_speed);
             analyzer.set_peak_hold(initial_cfg.peak_hold);
 
+            let mut classic_renderer = MusicRenderer::with_config(initial_cfg.clone());
             let mut renderer = MusicRenderer::with_config(initial_cfg);
 
             {
@@ -190,9 +204,12 @@ impl AudioVisualizerWorker {
                     analyzer.set_noise_gate(cfg.noise_gate);
                     analyzer.set_decay_speed(cfg.decay_speed);
                     analyzer.set_peak_hold(cfg.peak_hold);
-                    renderer.config.style = cfg.style;
-                    renderer.config.color_mode = cfg.color_mode.clone();
-                    renderer.config.morph_speed = cfg.morph_speed;
+                    reaction.set_params(cfg.sensitivity, cfg.noise_gate);
+                    for output in [&mut renderer, &mut classic_renderer] {
+                        output.config.style = cfg.style;
+                        output.config.color_mode = cfg.color_mode.clone();
+                        output.config.morph_speed = cfg.morph_speed;
+                    }
                     cfg.fps
                 } else {
                     60
@@ -202,13 +219,34 @@ impl AudioVisualizerWorker {
                 let action = trigger_clone.swap(0, Ordering::Relaxed);
                 if action == 1 {
                     renderer.shuffle_zone_gradient();
+                    classic_renderer.shuffle_zone_gradient();
                 } else if action == 2 {
                     renderer.reroll_mosaic();
+                    classic_renderer.reroll_mosaic();
                 }
+
+                let features = match reaction_tap.read_new_status(&mut reaction_pcm) {
+                    ajazz_audio::capture::TapStatus::Ok => {
+                        if reaction_pcm.is_empty() {
+                            reaction.advance_clock(dt)
+                        } else {
+                            reaction.process_features(&reaction_pcm)
+                        }
+                    }
+                    ajazz_audio::capture::TapStatus::Silence => {
+                        reaction.decay_silence(dt);
+                        reaction.process_features(&[])
+                    }
+                    ajazz_audio::capture::TapStatus::Discontinuity => {
+                        reaction.soft_reset();
+                        reaction.process_features(&reaction_pcm)
+                    }
+                };
+                analyzer.sync_features(features);
 
                 let pcm = capture.read_latest(FFT_SIZE);
                 if !pcm.is_empty() {
-                    analyzer.update_with_dt(&pcm, dt);
+                    analyzer.update_with_meters(&pcm, dt, Some(&mut classic));
                 }
 
                 let frame = renderer.render(&analyzer, dt);
@@ -222,9 +260,13 @@ impl AudioVisualizerWorker {
                     }
                 }
 
-                // Update shared state for GUI canvas and spectrum analyzer display
+                // Keep the original color sequence running from capture start, even
+                // between fullscreen visits. Only the live frame goes to HID.
+                let classic_frame = classic_renderer.render_classic(&classic, dt);
                 if let Ok(mut st) = state_clone.lock() {
                     st.levels = analyzer.levels();
+                    st.classic = classic.clone();
+                    st.classic_frame = classic_frame;
                     st.peaks = analyzer.peaks();
                     st.bass = analyzer.bass;
                     st.beat_detected = analyzer.beat_detected;
@@ -245,6 +287,8 @@ impl AudioVisualizerWorker {
             if let Ok(mut st) = state_clone.lock() {
                 st.is_active = false;
                 st.levels = [0.0; AUDIO_BANDS];
+                st.classic = ClassicMeters::default();
+                st.classic_frame = [Color::BLACK; TOTAL_LEDS];
                 st.peaks = [0.0; AUDIO_BANDS];
                 st.bass = 0.0;
                 st.beat_detected = false;

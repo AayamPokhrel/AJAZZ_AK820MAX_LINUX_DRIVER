@@ -435,6 +435,8 @@ impl eframe::App for Ak820App {
                 self.audio_worker.state(),
                 &self.coordinator,
                 &mut self.music_state.graphic,
+                self.music_state.sensitivity,
+                self.music_state.noise_gate,
             ) {
                 self.party = None;
             }

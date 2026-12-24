@@ -3,6 +3,7 @@
 mod ipc;
 
 use ajazz_audio::capture::AudioSource;
+use ajazz_audio::reaction::ReactionAnalyzer;
 use ajazz_audio::visualizer::{ColorMode, ColorPalette, VisualizerConfig, VisualizerStyle};
 use ajazz_audio::{AudioCapture, FFT_SIZE, MusicRenderer, SpectrumAnalyzer};
 use ajazz_hid::{AjazzDevice, DeviceError, DeviceStatus, HardwareConnection, PowerState};
@@ -1251,7 +1252,14 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
                     }
                 };
 
+                let mut reaction_tap = capture.tap();
+                let mut reaction_pcm = Vec::with_capacity(capture.sample_rate() as usize / 20);
                 let init_cfg = config_clone.read().clone();
+                let mut reaction = ReactionAnalyzer::new(
+                    capture.sample_rate(),
+                    init_cfg.sensitivity,
+                    init_cfg.noise_gate,
+                );
                 let mut analyzer = SpectrumAnalyzer::new(capture.sample_rate(), init_cfg.sensitivity);
                 analyzer.set_noise_gate(init_cfg.noise_gate);
                 analyzer.set_decay_speed(init_cfg.decay_speed);
@@ -1273,6 +1281,7 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
                         analyzer.set_noise_gate(cfg.noise_gate);
                         analyzer.set_decay_speed(cfg.decay_speed);
                         analyzer.set_peak_hold(cfg.peak_hold);
+                        reaction.set_params(cfg.sensitivity, cfg.noise_gate);
                         renderer.config.style = cfg.style;
                         renderer.config.color_mode = cfg.color_mode.clone();
                         renderer.config.morph_speed = cfg.morph_speed;
@@ -1286,6 +1295,25 @@ async fn process_request(req: DaemonRequest, state: &Arc<Mutex<DaemonState>>) ->
                     } else if action == 2 {
                         renderer.reroll_mosaic();
                     }
+
+                    let features = match reaction_tap.read_new_status(&mut reaction_pcm) {
+                        ajazz_audio::capture::TapStatus::Ok => {
+                            if reaction_pcm.is_empty() {
+                                reaction.advance_clock(dt)
+                            } else {
+                                reaction.process_features(&reaction_pcm)
+                            }
+                        }
+                        ajazz_audio::capture::TapStatus::Silence => {
+                            reaction.decay_silence(dt);
+                            reaction.process_features(&[])
+                        }
+                        ajazz_audio::capture::TapStatus::Discontinuity => {
+                            reaction.soft_reset();
+                            reaction.process_features(&reaction_pcm)
+                        }
+                    };
+                    analyzer.sync_features(features);
 
                     let pcm = capture.read_latest(FFT_SIZE);
                     if !pcm.is_empty() {

@@ -63,15 +63,15 @@ Changes are sent live. **Apply to Keyboard** resends the settings, for example a
 
 Select desktop audio or microphone input, choose a style and color, then click **Start Visualizer**. The spectrum displays 16 bands. Adjust sensitivity or expand **Advanced** for the noise gate, decay speed, peak hold and frame rate.
 
-Choose a **Fullscreen graphic** and click **Party Fullscreen** or press **F11**. Fullscreen motion reads the selected input at display refresh, independently of the keyboard frame rate. The colors follow the live keyboard palette. **Keyboard style** controls the LEDs independently of the fullscreen scene.
+Choose a **Fullscreen graphic** and click **Party Fullscreen** or press **F11**. Chaos reads the selected input at display refresh. Chaos2 uses the original spectrum meters and bass pulse. Both use the live keyboard colors. Silk, Horizon and Warp react to sudden changes in bass and across the spectrum before the keyboard meters smooth them out. Each hit drives motion and color sweeps using your selected color mode. These scenes reproduce the original five keyboard styles. For newer keyboard styles, they use the original spectrum for screen colors while the LEDs keep the selected style.
 
 | Key | Graphic | Response to music |
 | --- | --- | --- |
 | 1 | Chaos | Bass pulses the ring. Mids bend the inner traces, percussion sends a ripple outward and treble scatters rays. |
-| 2 | Silk | Three ribbons follow bass, mids and highs separately. Percussion sends folds across them. |
-| 3 | Horizon | Bass expands the sun, mids lift mountains and beams, percussion sweeps down the road and highs shimmer in reflections. |
-| 4 | Warp | Kicks accelerate flight, mids steer the tunnel, percussion stretches the central flare and highs brighten star trails. |
-| 5 | Bloom | Bass, mids and treble drive separate rings of petals. Percussion releases sparks. |
+| 2 | Chaos2 | The original audio ball pulses with the bass and displays a mirrored spectrum. |
+| 3 | Silk | Each beat sends two bright folds outward through the ribbons. High frequencies add fine ripples. |
+| 4 | Horizon | Beats lift and expand the sun, sending a bright wave across the grid. The spectrum lifts the ridgelines. |
+| 5 | Warp | Stars surge outward on each beat. Bass stretches their trails and treble lights the central flare. |
 
 In fullscreen, press **1–5**, use the **left and right arrow keys**, or move the pointer to reveal the scene selector. Switching scenes keeps the audio and lighting running. Press **Esc**, press **F11** again or double-click the backdrop to return. Update and restart `ak820d` with the GUI to keep randomized colors in sync.
 

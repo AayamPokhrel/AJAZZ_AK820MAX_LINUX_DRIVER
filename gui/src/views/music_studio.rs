@@ -74,6 +74,12 @@ const STYLES: &[(VisualizerStyle, &str)] = &[
     (VisualizerStyle::Stream, "Flowing stream"),
     (VisualizerStyle::Pearls, "Bouncing pearls"),
     (VisualizerStyle::Mountains, "Mountain peaks"),
+    (VisualizerStyle::Cymatics, "Acoustic Chladni"),
+    (VisualizerStyle::RippleTank, "Ripple tank"),
+    (VisualizerStyle::Aurora, "Magnetic aurora"),
+    (VisualizerStyle::Oscilloscope, "Live waveform"),
+    (VisualizerStyle::Sonar, "Beat sonar"),
+    (VisualizerStyle::Synapse, "Neural synapse"),
 ];
 pub fn style_name(style: VisualizerStyle) -> &'static str {
     STYLES.iter().find(|e| e.0 == style).unwrap().1

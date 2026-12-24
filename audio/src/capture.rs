@@ -98,9 +98,9 @@ impl SampleBuffer {
     }
 
     fn latest(&mut self, count: usize) -> Vec<f32> {
-        // WASAPI loopback can stop delivering callbacks when playback pauses.
-        // Feed silence to let both the LEDs and the animation settle.
-        if self.last_input.elapsed() > Duration::from_millis(100) {
+        // WASAPI loopback (especially over Bluetooth) can pause callbacks briefly.
+        // Only treat extended stalls (>250ms) as silence so transient jitter doesn't wipe history.
+        if self.last_input.elapsed() > Duration::from_millis(250) {
             self.samples.clear();
             return vec![0.; count];
         }
@@ -108,6 +108,17 @@ impl SampleBuffer {
         self.samples.drain(..start);
         self.samples[self.samples.len().saturating_sub(count)..].to_vec()
     }
+}
+
+/// Outcome of reading new samples from an `AudioTap`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TapStatus {
+    /// Delivered all unread samples without loss.
+    Ok,
+    /// Capture paused briefly (true silence / playback stopped).
+    Silence,
+    /// Consumer stalled past the ring retention window and samples were dropped.
+    Discontinuity,
 }
 
 /// An independent cursor into the capture used for the keyboard. Reading it
@@ -120,18 +131,28 @@ pub struct AudioTap {
 }
 
 impl AudioTap {
-    /// Skip stale audio after a display stall. Return true on a discontinuity.
+    /// Skip stale audio only after a major stall (>250ms). Return true on a discontinuity.
     pub fn read_new(&mut self, out: &mut Vec<f32>) -> bool {
+        self.read_new_status(out) != TapStatus::Ok
+    }
+
+    /// Read unread samples while distinguishing true silence from a dropped-sample stall.
+    pub fn read_new_status(&mut self, out: &mut Vec<f32>) -> TapStatus {
         out.clear();
         let buffer = self.buffer.lock().unwrap();
-        let unread = (buffer.received - self.cursor) as usize;
+        let unread = buffer.received.saturating_sub(self.cursor) as usize;
         self.cursor = buffer.received;
-        if buffer.last_input.elapsed() > Duration::from_millis(60) {
-            return true;
+        if buffer.last_input.elapsed() > Duration::from_millis(250) {
+            return TapStatus::Silence;
         }
-        let count = unread.min(buffer.samples.len()).min(self.sample_rate as usize / 20);
+        let max_catchup = self.sample_rate as usize / 4; // 250ms tolerates BT/WASAPI jitter
+        let count = unread.min(buffer.samples.len()).min(max_catchup);
         out.extend_from_slice(&buffer.samples[buffer.samples.len() - count..]);
-        count != unread
+        if count != unread {
+            TapStatus::Discontinuity
+        } else {
+            TapStatus::Ok
+        }
     }
 }
 
@@ -373,14 +394,16 @@ impl AudioCapture {
             error!("Audio stream error: {}", err);
         };
 
-        let push_samples = |buffer: &mut SampleBuffer, iter: &mut dyn Iterator<Item = f32>| {
+        let keep_max = (sample_rate as usize / 2).max(16384);
+        let trim_at = keep_max + 16384;
+        let push_samples = move |buffer: &mut SampleBuffer, iter: &mut dyn Iterator<Item = f32>| {
             buffer.last_input = Instant::now();
             let buf = &mut buffer.samples;
             let previous = buf.len();
             buf.extend(iter);
             buffer.received += (buf.len() - previous) as u64;
-            if buf.len() > 32768 {
-                let drain_len = buf.len() - 16384;
+            if buf.len() > trim_at {
+                let drain_len = buf.len() - keep_max;
                 buf.drain(0..drain_len);
             }
         };
@@ -514,10 +537,10 @@ impl AudioCapture {
     }
 
     pub fn tap(&self) -> AudioTap {
-        // At high sample rates a single video frame can span more than one
-        // keyboard FFT. Keep enough history for the slower reader.
+        // Retain 250ms so Bluetooth/WASAPI callback bursts and brief frame hiccups
+        // never trigger spurious analyzer resets mid-song.
         let mut buffer = self.sample_buffer.lock().unwrap();
-        buffer.retain = self.sample_rate as usize / 20;
+        buffer.retain = (self.sample_rate as usize / 4).max(buffer.retain);
         AudioTap {
             buffer: self.sample_buffer.clone(),
             sample_rate: self.sample_rate,
@@ -536,7 +559,7 @@ fn stale_loopback_window_decays_to_silence() {
     let mut buffer = SampleBuffer::new(4);
     buffer.samples.extend([0.1, 0.2, 0.3, 0.4]);
     assert_eq!(buffer.latest(2), [0.3, 0.4]);
-    buffer.last_input -= Duration::from_millis(120);
+    buffer.last_input -= Duration::from_millis(280);
     assert_eq!(buffer.latest(2), [0., 0.]);
     assert!(buffer.samples.is_empty());
 }
