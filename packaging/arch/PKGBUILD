@@ -1,6 +1,6 @@
 # Maintainer: Aayam Pokhrel <pokhrelaayam1010@gmail.com>
 pkgname=ajazz-ak820-max
-pkgver=2.3.1
+pkgver=2.4.0
 pkgrel=1
 pkgdesc="Userspace driver, GUI studio, and RGB music visualizer for Ajazz AK820 Max mechanical keyboards"
 arch=('x86_64' 'aarch64')
