@@ -1,4 +1,5 @@
 pub mod capture;
+pub mod reaction;
 pub mod spectrum;
 pub mod visualizer;
 

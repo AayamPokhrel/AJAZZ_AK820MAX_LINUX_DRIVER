@@ -83,11 +83,18 @@ enum BackendHandle {
 struct SampleBuffer {
     samples: Vec<f32>,
     last_input: Instant,
+    received: u64,
+    retain: usize,
 }
 
 impl SampleBuffer {
     fn new(capacity: usize) -> Self {
-        Self { samples: Vec::with_capacity(capacity), last_input: Instant::now() }
+        Self {
+            samples: Vec::with_capacity(capacity),
+            last_input: Instant::now(),
+            received: 0,
+            retain: 0,
+        }
     }
 
     fn latest(&mut self, count: usize) -> Vec<f32> {
@@ -97,9 +104,34 @@ impl SampleBuffer {
             self.samples.clear();
             return vec![0.; count];
         }
-        let start = self.samples.len().saturating_sub(count);
+        let start = self.samples.len().saturating_sub(count.max(self.retain));
         self.samples.drain(..start);
-        self.samples.clone()
+        self.samples[self.samples.len().saturating_sub(count)..].to_vec()
+    }
+}
+
+/// An independent cursor into the capture used for the keyboard. Reading it
+/// never drains samples from the renderer or opens a second audio device.
+#[derive(Clone)]
+pub struct AudioTap {
+    buffer: Arc<Mutex<SampleBuffer>>,
+    cursor: u64,
+    pub sample_rate: u32,
+}
+
+impl AudioTap {
+    /// Skip stale audio after a display stall. Return true on a discontinuity.
+    pub fn read_new(&mut self, out: &mut Vec<f32>) -> bool {
+        out.clear();
+        let buffer = self.buffer.lock().unwrap();
+        let unread = (buffer.received - self.cursor) as usize;
+        self.cursor = buffer.received;
+        if buffer.last_input.elapsed() > Duration::from_millis(60) {
+            return true;
+        }
+        let count = unread.min(buffer.samples.len()).min(self.sample_rate as usize / 20);
+        out.extend_from_slice(&buffer.samples[buffer.samples.len() - count..]);
+        count != unread
     }
 }
 
@@ -236,12 +268,14 @@ impl AudioCapture {
                         Ok(()) => {
                             let mut buffer = buf_clone.lock().unwrap();
                             buffer.last_input = Instant::now();
+                            buffer.received += chunk.len() as u64;
+                            let keep = buffer.retain.max(2048);
                             let buf = &mut buffer.samples;
                             for &s in &chunk {
                                 buf.push(s as f32 / 32768.0);
                             }
-                            if buf.len() > 4096 {
-                                let drain_len = buf.len() - 2048;
+                            if buf.len() > keep + 2048 {
+                                let drain_len = buf.len() - keep;
                                 buf.drain(0..drain_len);
                             }
                         }
@@ -342,7 +376,9 @@ impl AudioCapture {
         let push_samples = |buffer: &mut SampleBuffer, iter: &mut dyn Iterator<Item = f32>| {
             buffer.last_input = Instant::now();
             let buf = &mut buffer.samples;
+            let previous = buf.len();
             buf.extend(iter);
+            buffer.received += (buf.len() - previous) as u64;
             if buf.len() > 32768 {
                 let drain_len = buf.len() - 16384;
                 buf.drain(0..drain_len);
@@ -477,6 +513,18 @@ impl AudioCapture {
         &self.source_name
     }
 
+    pub fn tap(&self) -> AudioTap {
+        // At high sample rates a single video frame can span more than one
+        // keyboard FFT. Keep enough history for the slower reader.
+        let mut buffer = self.sample_buffer.lock().unwrap();
+        buffer.retain = self.sample_rate as usize / 20;
+        AudioTap {
+            buffer: self.sample_buffer.clone(),
+            sample_rate: self.sample_rate,
+            cursor: buffer.received,
+        }
+    }
+
     /// Read the latest `count` samples from the capture buffer and drain older backlog.
     pub fn read_latest(&self, count: usize) -> Vec<f32> {
         self.sample_buffer.lock().unwrap().latest(count)
@@ -491,4 +539,29 @@ fn stale_loopback_window_decays_to_silence() {
     buffer.last_input -= Duration::from_millis(120);
     assert_eq!(buffer.latest(2), [0., 0.]);
     assert!(buffer.samples.is_empty());
+}
+
+#[test]
+fn visual_tap_reads_once_without_draining_keyboard_samples() {
+    let buffer = Arc::new(Mutex::new(SampleBuffer::new(8)));
+    let mut tap = AudioTap { buffer: buffer.clone(), cursor: 0, sample_rate: 48000 };
+    {
+        let mut b = buffer.lock().unwrap();
+        b.samples.extend([0.1, 0.2, 0.3, 0.4]);
+        b.received = 4;
+        b.retain = 4;
+        assert_eq!(b.latest(2), [0.3, 0.4]);
+    }
+    let mut samples = Vec::new();
+    assert!(!tap.read_new(&mut samples));
+    assert_eq!(samples, [0.1, 0.2, 0.3, 0.4]);
+    assert_eq!(buffer.lock().unwrap().latest(2), [0.3, 0.4]);
+    assert!(!tap.read_new(&mut samples));
+    assert!(samples.is_empty());
+    let mut b = buffer.lock().unwrap();
+    b.received += 10;
+    b.samples = vec![0.7, 0.8];
+    drop(b);
+    assert!(tap.read_new(&mut samples));
+    assert_eq!(samples, [0.7, 0.8]);
 }

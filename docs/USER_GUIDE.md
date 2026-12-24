@@ -63,15 +63,15 @@ Changes are sent live. **Apply to Keyboard** resends the settings, for example a
 
 Select desktop audio or microphone input, choose a style and color, then click **Start Visualizer**. The spectrum displays 16 bands. Adjust sensitivity or expand **Advanced** for the noise gate, decay speed, peak hold and frame rate.
 
-Choose a **Fullscreen graphic** and click **Party Fullscreen** or press **F11**. The graphic follows the selected input and the keyboard’s live colors. **Keyboard style** controls the LEDs independently of the fullscreen scene.
+Choose a **Fullscreen graphic** and click **Party Fullscreen** or press **F11**. Fullscreen motion reads the selected input at display refresh, independently of the keyboard frame rate. The colors follow the live keyboard palette. **Keyboard style** controls the LEDs independently of the fullscreen scene.
 
 | Key | Graphic | Response to music |
 | --- | --- | --- |
-| 1 | Chaos | The original ring pulses with the bass and displays a mirrored spectrum. |
-| 2 | Silk | Beats travel out from the center of the ribbons. Treble adds ripples. |
-| 3 | Horizon | Bass expands the sun, bands raise light beams and each hit sends a wave down the road. |
-| 4 | Warp | Beats accelerate the flight and stretch the star trails. |
-| 5 | Bloom | Petals open with the spectrum and scatter sparks on each beat. |
+| 1 | Chaos | Bass pulses the ring. Mids bend the inner traces, percussion sends a ripple outward and treble scatters rays. |
+| 2 | Silk | Three ribbons follow bass, mids and highs separately. Percussion sends folds across them. |
+| 3 | Horizon | Bass expands the sun, mids lift mountains and beams, percussion sweeps down the road and highs shimmer in reflections. |
+| 4 | Warp | Kicks accelerate flight, mids steer the tunnel, percussion stretches the central flare and highs brighten star trails. |
+| 5 | Bloom | Bass, mids and treble drive separate rings of petals. Percussion releases sparks. |
 
 In fullscreen, press **1–5**, use the **left and right arrow keys**, or move the pointer to reveal the scene selector. Switching scenes keeps the audio and lighting running. Press **Esc**, press **F11** again or double-click the backdrop to return. Update and restart `ak820d` with the GUI to keep randomized colors in sync.
 

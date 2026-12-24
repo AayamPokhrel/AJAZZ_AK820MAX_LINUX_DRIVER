@@ -228,7 +228,12 @@ impl Ak820App {
                     &mut self.coordinator,
                     &mut self.audio_worker,
                 ) {
-                    self.party = Some(PartyView::enter(ui.ctx()));
+                    self.party = Some(PartyView::enter(
+                        ui.ctx(),
+                        self.audio_worker.visual_input(),
+                        self.music_state.sensitivity,
+                        self.music_state.noise_gate,
+                    ));
                 }
             }
             AppTab::CustomCanvas => keyboard_canvas::paint_controls(

@@ -42,6 +42,7 @@ pub struct AudioVisualizerWorker {
     config: Arc<Mutex<VisualizerConfig>>,
     action_trigger: Arc<AtomicUsize>,
     running: Arc<AtomicBool>,
+    tap: Arc<Mutex<Option<ajazz_audio::capture::AudioTap>>>,
     handle: Option<JoinHandle<()>>,
     hid_handle: Option<JoinHandle<()>>,
 }
@@ -58,9 +59,14 @@ impl AudioVisualizerWorker {
             config,
             action_trigger,
             running,
+            tap: Default::default(),
             handle: None,
             hid_handle: None,
         }
+    }
+
+    pub fn visual_input(&self) -> Option<ajazz_audio::capture::AudioTap> {
+        self.tap.lock().unwrap().clone()
     }
 
     pub fn state(&self) -> AudioVisualizerState {
@@ -99,6 +105,7 @@ impl AudioVisualizerWorker {
         self.update_config(config);
         self.running.store(true, Ordering::SeqCst);
 
+        let tap = Arc::clone(&self.tap);
         let state_clone = Arc::clone(&self.state);
         let config_clone = Arc::clone(&self.config);
         let trigger_clone = Arc::clone(&self.action_trigger);
@@ -155,6 +162,7 @@ impl AudioVisualizerWorker {
                 capture.sample_rate()
             );
 
+            *tap.lock().unwrap() = Some(capture.tap());
             let initial_cfg = config_clone.lock().unwrap().clone();
             let mut analyzer = SpectrumAnalyzer::new(capture.sample_rate(), initial_cfg.sensitivity);
             analyzer.set_noise_gate(initial_cfg.noise_gate);
@@ -232,6 +240,7 @@ impl AudioVisualizerWorker {
                 }
             }
 
+            *tap.lock().unwrap() = None;
             // Cleanup when stopped
             if let Ok(mut st) = state_clone.lock() {
                 st.is_active = false;

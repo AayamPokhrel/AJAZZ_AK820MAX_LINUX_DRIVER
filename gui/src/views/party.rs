@@ -1,6 +1,10 @@
 use crate::audio_worker::AudioVisualizerState;
 use crate::ipc::{ConnectionMode, DaemonResponse, HardwareCoordinator};
-use ajazz_audio::AUDIO_BANDS;
+use ajazz_audio::{
+    capture::AudioTap,
+    reaction::{Reaction, ReactionAnalyzer},
+    AUDIO_BANDS,
+};
 use ajazz_rgb::{color::Color, layout::KEYS};
 use egui::{vec2, Color32, Context, Key, Mesh, Painter, Rect, Stroke, Vec2, ViewportCommand};
 use std::f32::consts::TAU;
@@ -47,54 +51,88 @@ pub struct PartyView {
     was_fullscreen: bool,
     controls_until: f64,
     motion: Motion,
+    input: Option<VisualInput>,
+    last_reply: f64,
     palette: Palette,
     pending: Option<Receiver<DaemonResponse>>,
     remote: Option<AudioVisualizerState>,
     retry_at: f64,
 }
 
+struct VisualInput {
+    tap: AudioTap,
+    analyzer: ReactionAnalyzer,
+    samples: Vec<f32>,
+}
+
+impl VisualInput {
+    fn read(&mut self) -> Reaction {
+        if self.tap.read_new(&mut self.samples) {
+            self.analyzer.reset();
+        }
+        self.analyzer.process(&self.samples)
+    }
+}
+
 #[derive(Default)]
 struct Motion {
+    layers: Reaction,
+    mid_phase: f32,
+    high_phase: f32,
     phase: f32,
-    levels: [f32; AUDIO_BANDS],
     energy: f32,
     kick: f32,
-    hit: f32,
 }
 
 impl Motion {
+    fn react(&mut self, input: Reaction, dt: f32) {
+        // Attacks land on the first available display frame. Only smooth the
+        // sustained movement, and let the sample clock release each accent.
+        self.layers = input;
+        self.kick = (0.27 * input.bass + 0.85 * input.kick).min(1.);
+        let body = 0.45 * input.bass + 0.4 * input.mids + 0.15 * input.highs;
+        self.energy += (body - self.energy) * (1. - (-dt * 18.).exp());
+        self.phase += dt * (0.06 + 1.3 * self.energy + 4.4 * input.kick);
+        self.mid_phase += dt * (0.17 + 3.7 * input.mids + 1.8 * input.snap);
+        self.high_phase += dt * (0.3 + 4. * input.highs + 8. * input.sparkle);
+    }
+
+    // Keep the spectrum moving if a source is starting without a tap.
     fn update(&mut self, audio: &AudioVisualizerState, dt: f32) {
-        // Interpolate 30/60/90 Hz audio frames at the display refresh rate.
-        // An older daemon may only supply the slower LED levels and a beat flag.
         let (bands, impact) = match audio.dynamics {
             Some(d) => (d.bands, d.hit),
             None => (audio.levels, if audio.beat_detected { 1. } else { 0. }),
         };
-        let follow = 1. - (-42. * dt).exp();
-        for (level, target) in self.levels.iter_mut().zip(bands) {
-            *level += (target - *level) * follow;
-        }
-        self.hit = if impact > self.hit {
-            self.hit + (impact - self.hit) * follow
-        } else {
-            impact.max(self.hit * (-8. * dt).exp())
-        };
-        let bass = self.levels[..4].iter().copied().fold(0_f32, f32::max);
-        let rms = (self.levels.iter().map(|x| x * x).sum::<f32>() / AUDIO_BANDS as f32).sqrt();
-        self.energy = (1.45 * rms + 0.19 * self.hit).min(1.);
-        self.kick = (0.36 * bass + 1.12 * self.hit).min(1.);
-        self.phase += dt * (0.045 + 1.9 * self.energy + 3.4 * self.hit);
+        let peak = |range: &[f32]| range.iter().copied().fold(0_f32, f32::max);
+        self.react(
+            Reaction {
+                bands,
+                bass: peak(&bands[..3]),
+                mids: peak(&bands[4..9]),
+                highs: peak(&bands[11..]),
+                kick: impact * peak(&bands[..3]),
+                snap: impact * peak(&bands[8..12]),
+                sparkle: impact * peak(&bands[12..]),
+            },
+            dt,
+        );
     }
 }
 
 impl PartyView {
-    pub fn enter(ctx: &Context) -> Self {
+    pub fn enter(ctx: &Context, tap: Option<AudioTap>, sensitivity: f32, noise_gate: f32) -> Self {
         let was_fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
         ctx.send_viewport_cmd(ViewportCommand::Fullscreen(true));
         Self {
             was_fullscreen,
             controls_until: ctx.input(|i| i.time) + 2.5,
             motion: Motion::default(),
+            input: tap.map(|tap| VisualInput {
+                analyzer: ReactionAnalyzer::new(tap.sample_rate, sensitivity, noise_gate),
+                samples: Vec::with_capacity(tap.sample_rate as usize / 20),
+                tap,
+            }),
+            last_reply: 0.,
             palette: [Color::BLACK; ZONES],
             pending: None,
             remote: None,
@@ -123,6 +161,7 @@ impl PartyView {
                     beat,
                     dynamics,
                 }) => {
+                    self.last_reply = now;
                     self.remote = colors.try_into().ok().map(|frame| AudioVisualizerState {
                         frame,
                         levels,
@@ -182,10 +221,20 @@ impl PartyView {
             self.controls_until = now + 2.5;
         }
         self.poll_daemon(coordinator, now);
-        let audio = self.remote.as_ref().unwrap_or(&local);
-        self.motion.update(audio, dt);
+        // The daemon owns the randomized LED hues. Never wait for its next
+        // HID frame or IPC reply to animate a newly captured sound.
+        let audio = self
+            .remote
+            .as_ref()
+            .filter(|_| now - self.last_reply < 0.12)
+            .unwrap_or(&local);
+        if let Some(input) = &mut self.input {
+            self.motion.react(input.read(), dt);
+        } else {
+            self.motion.update(&local, dt);
+        }
         let colors = keyboard_palette(audio);
-        let blend = 1.0 - (-24.0 * dt).exp();
+        let blend = 1.0 - (-48.0 * dt).exp();
         for (old, new) in self.palette.iter_mut().zip(colors) {
             *old = old.lerp(new, blend);
         }
@@ -195,11 +244,12 @@ impl PartyView {
         let scene = scenes::Scene {
             rect,
             colors: &self.palette,
-            levels: &self.motion.levels,
             phase: self.motion.phase,
             energy: self.motion.energy,
             kick: self.motion.kick,
-            hit: self.motion.hit,
+            layers: self.motion.layers,
+            mid_phase: self.motion.mid_phase,
+            high_phase: self.motion.high_phase,
         };
         scene.paint(&painter, *graphic);
 
@@ -496,11 +546,20 @@ mod tests {
                 let scene = scenes::Scene {
                     rect,
                     colors: &keyboard_palette(&audio),
-                    levels: &[volume; AUDIO_BANDS],
                     phase: 1.4,
                     energy: volume,
                     kick: volume,
-                    hit: volume,
+                    layers: Reaction {
+                        bass: volume,
+                        mids: volume,
+                        highs: volume,
+                        kick: volume,
+                        snap: volume,
+                        sparkle: volume,
+                        bands: [volume; AUDIO_BANDS],
+                    },
+                    mid_phase: 1.1,
+                    high_phase: 0.9,
                 };
                 let output = ctx.run(
                     egui::RawInput {
@@ -536,6 +595,78 @@ mod tests {
                         .any(|(a, b)| a.color.r() > b.color.r() && a.color.b() < b.color.b()),
                     "{name} ignored the keyboard color"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn every_scene_moves_different_geometry_for_each_layer() {
+        let ctx = Context::default();
+        let rect = Rect::from_min_size(egui::Pos2::ZERO, vec2(1280., 720.));
+        let render = |graphic, layers: Reaction| {
+            // Hold time, overall energy and keyboard colors constant. A global
+            // brightness flash cannot pass this geometry comparison.
+            let scene = scenes::Scene {
+                rect,
+                colors: &[Color::CYAN; ZONES],
+                kick: layers.kick,
+                energy: 0.4,
+                phase: 0.9,
+                mid_phase: 0.7,
+                high_phase: 0.4,
+                layers,
+            };
+            let result = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(rect),
+                    ..Default::default()
+                },
+                |ctx| scene.paint(&ctx.layer_painter(egui::LayerId::background()), graphic),
+            );
+            let mut positions = Vec::new();
+            for item in ctx.tessellate(result.shapes, result.pixels_per_point) {
+                if let egui::epaint::Primitive::Mesh(mesh) = item.primitive {
+                    assert!(mesh.is_valid());
+                    positions.extend(mesh.vertices.into_iter().map(|v| v.pos));
+                }
+            }
+            positions
+        };
+        for &(graphic, name) in GRAPHICS {
+            let baseline = render(graphic, Reaction::default());
+            let mut moved = vec![];
+            for layer in [
+                Reaction {
+                    kick: 1.,
+                    ..Default::default()
+                },
+                Reaction {
+                    mids: 1.,
+                    ..Default::default()
+                },
+                Reaction {
+                    snap: 1.,
+                    ..Default::default()
+                },
+                Reaction {
+                    sparkle: 1.,
+                    ..Default::default()
+                },
+            ] {
+                let positions = render(graphic, layer);
+                let changed: Vec<_> = positions
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, p)| {
+                        (baseline.get(i).is_none_or(|b| p.distance(*b) > 0.5)).then_some(i)
+                    })
+                    .collect();
+                assert!(changed.len() > 24, "{name} failed to move for {layer:?}");
+                assert!(
+                    !moved.contains(&changed),
+                    "{name} reused the same geometry for {layer:?}"
+                );
+                moved.push(changed);
             }
         }
     }

@@ -1,18 +1,19 @@
 use super::{level_at, paint_ball, paint_lights, rgb, sample, Graphic, Palette};
-use ajazz_audio::AUDIO_BANDS;
+use ajazz_audio::{reaction::Reaction, AUDIO_BANDS};
 use ajazz_rgb::color::Color;
 use egui::{vec2, Color32, Mesh, Painter, Pos2, Rect, Vec2};
 use std::f32::consts::{PI, TAU};
 
-/// One snapshot from the same renderer that produces the keyboard's HID frames.
+/// Display-rate motion combined with the palette from the keyboard renderer.
 pub(super) struct Scene<'a> {
     pub rect: Rect,
     pub colors: &'a Palette,
-    pub levels: &'a [f32; AUDIO_BANDS],
     pub phase: f32,
     pub energy: f32,
     pub kick: f32,
-    pub hit: f32,
+    pub layers: Reaction,
+    pub mid_phase: f32,
+    pub high_phase: f32,
 }
 
 impl Scene<'_> {
@@ -27,7 +28,10 @@ impl Scene<'_> {
                     self.energy,
                     self.kick,
                 );
-                paint_ball(p, self.rect, self.colors, self.levels, self.kick);
+                paint_ball(p, self.rect, self.colors, &self.layers.bands, self.kick);
+                let mut mesh = Mesh::default();
+                self.orbits(&mut mesh);
+                p.add(mesh);
                 return;
             }
             Graphic::Silk => Self::silk,
@@ -44,7 +48,8 @@ impl Scene<'_> {
     fn color(&self, t: f32) -> Color {
         // Sweep the actual keyboard hues through the scene. Reflect at the
         // outer zones to avoid a hard seam when the left and right keys differ.
-        let shift = (self.phase * 0.78 + t * 3.).sin() * (0.09 * self.energy + 0.15 * self.hit);
+        let shift =
+            (self.mid_phase * 0.78 + t * 3.).sin() * (0.09 * self.energy + 0.15 * self.layers.snap);
         let u = 1. - (1. - (t + shift).rem_euclid(2.)).abs();
         let c = sample(self.colors, u);
         let peak = c.r.max(c.g).max(c.b) as f32;
@@ -54,12 +59,13 @@ impl Scene<'_> {
     }
 
     fn band(&self, t: f32) -> f32 {
-        level_at(self.levels, t.clamp(0., 1.))
+        level_at(&self.layers.bands, t.clamp(0., 1.))
     }
 
     fn treble(&self) -> f32 {
-        let highs = &self.levels[AUDIO_BANDS * 3 / 4..];
-        highs.iter().sum::<f32>() / highs.len() as f32
+        let highs = &self.layers.bands[AUDIO_BANDS * 3 / 4..];
+        let energy = highs.iter().sum::<f32>() / highs.len() as f32;
+        (energy.max(0.65 * self.layers.highs) + 0.58 * self.layers.sparkle).min(1.)
     }
 
     fn at(&self, u: f32, v: f32) -> Pos2 {
@@ -70,21 +76,112 @@ impl Scene<'_> {
         self.rect.size().min_elem()
     }
 
+    // A midrange trace inside the bass ring, an expanding percussion rim
+    // and short treble rays beyond the spectrum. Each has its own clock.
+    fn orbits(&self, mesh: &mut Mesh) {
+        let size = self.size();
+        let center = self.rect.center();
+        let mids = self.layers.mids;
+        let snap = self.layers.snap.sqrt();
+        let ring = 0.126 + 0.081 * self.kick;
+        for strand in 0..2 {
+            let sign = if strand == 0 { 1. } else { -1. };
+            let mut previous = center;
+            let mut ink = Color32::TRANSPARENT;
+            for i in 0..=128 {
+                let angle = TAU * i as f32 / 128.;
+                let t = 0.5 + 0.5 * (angle + self.mid_phase * sign).cos();
+                let displacement = (3. * angle + sign * self.mid_phase).sin() * 0.14
+                    + (5. * angle - self.mid_phase).cos() * 0.068;
+                let r = ring * (0.38 + 0.1 * sign + mids * (0.19 + displacement));
+                let point = center + Vec2::angled(angle) * (size * r);
+                let c = self.color(t);
+                let next = light(c, (0.16 + 0.9 * mids) * (0.32 + self.band(0.25 + t * 0.3)));
+                if i > 0 {
+                    stroke(
+                        mesh,
+                        previous,
+                        point,
+                        size * 0.011,
+                        light(c, mids * 0.12),
+                        light(c, mids * 0.12),
+                    );
+                    stroke(
+                        mesh,
+                        previous,
+                        point,
+                        size * (0.001 + 0.002 * mids),
+                        ink,
+                        next,
+                    );
+                }
+                previous = point;
+                ink = next;
+            }
+        }
+        if snap > 0.045 {
+            let radius = size * (0.18 + 0.34 * (1. - snap));
+            for i in 0..112 {
+                let u = i as f32 / 112.;
+                let c = self
+                    .color(0.5 + 0.5 * (TAU * u).cos())
+                    .lerp(Color::WHITE, 0.28);
+                let start = center + Vec2::angled(u * TAU) * radius;
+                let end = center + Vec2::angled((u + 1. / 112.) * TAU) * radius;
+                stroke(
+                    mesh,
+                    start,
+                    end,
+                    size * 0.016,
+                    light(c, snap * 0.18),
+                    light(c, snap * 0.18),
+                );
+                stroke(
+                    mesh,
+                    start,
+                    end,
+                    size * 0.002,
+                    light(c, snap),
+                    light(c, snap),
+                );
+            }
+        }
+        let air = self.treble();
+        if air > 0.025 {
+            for i in 0..120 {
+                let dir = Vec2::angled(i as f32 * 2.399963 + self.high_phase * 0.16);
+                let travel = (noise(i, 31) + self.high_phase * 0.19).fract();
+                let pos = center + dir * size * (ring + 0.07 + 0.48 * travel);
+                let c = self.color(noise(i, 32)).lerp(Color::WHITE, 0.38);
+                let gain = air * (PI * travel).sin();
+                stroke(
+                    mesh,
+                    pos - dir * size * (0.005 + 0.056 * self.layers.sparkle),
+                    pos,
+                    size * (0.001 + 0.002 * air),
+                    Color32::TRANSPARENT,
+                    light(c, gain * 1.5),
+                );
+            }
+        }
+    }
+
     fn dust(&self, mesh: &mut Mesh, bottom: f32) {
         let sparkle = self.treble();
         for i in 0..340 {
             let u = noise(i, 1);
             let v = noise(i, 2) * bottom;
-            let flicker = (self.phase * 1.4 + 91. * u).sin() * 0.5 + 0.5;
+            let flicker = (self.high_phase * 1.4 + 91. * u).sin() * 0.5 + 0.5;
             let c = self.color(u).lerp(Color::WHITE, 0.35);
             let r = self.size() * (0.00045 + 0.0012 * noise(i, 3).powi(5));
-            let gain =
-                (0.14 + 1.25 * sparkle + self.hit * 0.48) * (0.23 + flicker) * (1. - 0.65 * v);
+            let gain = (0.14 + 1.25 * sparkle + self.layers.sparkle * 0.85)
+                * (0.23 + flicker)
+                * (1. - 0.65 * v);
             let drift = (u * 15. + self.phase).sin() * self.energy * 0.032;
             mesh.add_colored_rect(
                 Rect::from_center_size(
                     self.at(u, v + drift),
-                    Vec2::splat((2. + 2. * self.hit) * r),
+                    Vec2::splat((2. + 3. * self.layers.sparkle) * r),
                 ),
                 light(c, gain),
             );
@@ -112,7 +209,12 @@ impl Scene<'_> {
         }
         for layer in 0..3 {
             let k = layer as f32;
-            let phase = [t, -0.77 * t + 2.4, 0.58 * t + 4.7][layer];
+            let phase = [
+                t,
+                -0.77 * self.mid_phase + 2.4,
+                0.58 * self.high_phase + 4.7,
+            ][layer];
+            let drive = [self.kick, self.layers.mids, treble][layer];
             let mut last = [Pos2::ZERO; THREADS + 1];
             let mut last_ink = Color32::TRANSPARENT;
             for i in 0..=STEPS {
@@ -122,17 +224,18 @@ impl Scene<'_> {
                     (self.band(u - 0.035) + 2. * self.band(u) + self.band(u + 0.035)) * 0.25;
                 let edge = (PI * u).sin().max(0.).sqrt();
                 // Each hit pushes two bright folds out from the middle.
-                let wave = ((2. * u - 1.).abs() - (1. - self.hit.sqrt()) * 1.28) * 7.;
-                let crest = self.hit.sqrt() * (-wave * wave).exp();
-                let amplitude = 0.035 + edge * (0.03 + 0.135 * level + 0.134 * self.kick);
-                let ripple = (u * 28. - 2. * phase).sin() * treble * 0.064;
+                let wave = ((2. * u - 1.).abs() - (1. - self.layers.snap.sqrt()) * 1.28) * 7.;
+                let crest = self.layers.snap.sqrt() * (-wave * wave).exp();
+                let amplitude = 0.035 + edge * (0.03 + 0.115 * level + 0.17 * drive);
+                let ripple =
+                    (u * 28. - 2. * self.high_phase + k).sin() * treble * (0.016 + 0.026 * k);
                 let c = self.color(u + 0.11 * (u * 6. + phase).sin() + (k - 1.) * 0.12);
                 let strength =
-                    (0.31 + 0.86 * level + 0.52 * self.kick + 1.1 * crest) * (0.68 + 0.16 * k);
+                    (0.31 + 0.86 * level + 0.58 * drive + 1.1 * crest) * (0.68 + 0.16 * k);
                 let mut row = [Pos2::ZERO; THREADS + 1];
                 for (j, point) in row.iter_mut().enumerate() {
                     let v = j as f32 / THREADS as f32;
-                    let a = u * (7.4 + k * 1.35) + phase + v * (1.4 + self.kick) + 0.65 * crest;
+                    let a = u * (7.4 + k * 1.35) + phase + v * (1.4 + drive) + 0.65 * crest;
                     let b = u * 4.1 - 0.65 * phase - v * 1.15 + k;
                     let y = amplitude * (a.sin() + 0.57 * b.cos())
                         + ripple
@@ -212,8 +315,8 @@ impl Scene<'_> {
             let power = self.band(u);
             let c = self.color(u);
             let base = self.at(u, skyline);
-            let top = base - vec2(0., size * (0.16 + 0.32 * power + 0.09 * self.hit));
-            let beam = light(c, power * (0.62 + 0.55 * self.hit));
+            let top = base - vec2(0., size * (0.16 + 0.30 * power + 0.14 * self.layers.mids));
+            let beam = light(c, power * (0.62 + 0.55 * self.layers.snap));
             stroke(
                 mesh,
                 base,
@@ -266,9 +369,10 @@ impl Scene<'_> {
                 let h = 0.015
                     + env
                         * (0.14 - k * 0.043
-                            + 0.20 * self.band(u)
-                            + 0.065 * self.kick
-                            + 0.046 * (u * 18. + k * 3.8 + 0.16 * t).sin()
+                            + 0.16 * self.band(u)
+                            + 0.105 * self.layers.mids
+                            + 0.035 * self.layers.snap
+                            + 0.046 * (u * 18. + k * 3.8 + 0.16 * self.mid_phase).sin()
                             + 0.044 * (u * 43. - k * 2.1).cos()
                             + 0.06 * noise(j, layer + 5));
                 let peak = self.at(u, skyline) - vec2(0., size * h);
@@ -337,12 +441,12 @@ impl Scene<'_> {
         }
         // One sweep across the road. Drawing a halo for each perspective
         // line would add them all together and wash out the horizon.
-        let sweep = (1. - self.hit.sqrt()) * 1.4;
+        let sweep = (1. - self.layers.snap.sqrt()) * 1.4;
         let y = skyline + (1. - skyline) * sweep;
         for i in 0..24 {
             let u = i as f32 / 24.;
             let v = (i + 1) as f32 / 24.;
-            let gain = 0.52 * self.hit.sqrt();
+            let gain = 0.52 * self.layers.snap.sqrt();
             stroke(
                 mesh,
                 self.at(u, y),
@@ -357,7 +461,7 @@ impl Scene<'_> {
             let y = skyline + (1. - skyline) * depth;
             let c = self.color(depth);
             let front = ((depth - sweep) * 8.).powi(2);
-            let surge = self.hit.sqrt() * (-front).exp() * (depth * 2.5).min(1.);
+            let surge = self.layers.snap.sqrt() * (-front).exp() * (depth * 2.5).min(1.);
             let value = (0.12 + depth * 0.60 + self.kick * 0.35 + surge) * (depth * 5.).min(1.);
             stroke(
                 mesh,
@@ -375,7 +479,10 @@ impl Scene<'_> {
             let dx = (noise(i, 18) - 0.5) * (0.22 + d * 0.35);
             let w = size * (0.008 + 0.08 * noise(i, 19));
             let mid = self.at(0.5, y) + vec2(size * dx, 0.);
-            let ink = light(gold, (1. - d) * (0.15 + 0.6 * self.band(d)));
+            let ink = light(
+                gold,
+                (1. - d) * (0.15 + 0.42 * self.band(d) + 0.92 * self.treble()),
+            );
             stroke(
                 mesh,
                 mid - vec2(w, 0.),
@@ -391,8 +498,8 @@ impl Scene<'_> {
         let t = self.phase;
         let size = self.size();
         let center = self.at(
-            0.5 + 0.085 * (t * 0.55).sin(),
-            0.5 + 0.09 * (t * 0.42).cos(),
+            0.5 + (0.055 + 0.09 * self.layers.mids) * (self.mid_phase * 0.55).sin(),
+            0.5 + 0.09 * (self.mid_phase * 0.42).cos(),
         );
         let high = self.treble();
         // Each lane has its own depth. Perspective gives the field a long,
@@ -407,7 +514,7 @@ impl Scene<'_> {
                 center + dir * (offset * size),
                 Vec2::splat(size * (0.40 + 0.16 * self.kick)),
                 c,
-                0.015 + 0.19 * self.band(u) + 0.11 * self.hit,
+                0.015 + 0.19 * self.band(u) + 0.11 * self.layers.snap,
             );
         }
         let reach = self.rect.size().length() * 0.88;
@@ -415,17 +522,20 @@ impl Scene<'_> {
             let u = noise(i, 21);
             let level = self.band(u);
             let depth = (noise(i, 22) + t * (0.19 + 0.21 * noise(i, 23))).fract();
-            let lane = Vec2::angled(TAU * u + t * 0.13 + 0.16 * depth * self.kick);
-            let distance = 0.009 * size + reach * depth.powi(3) * (1. + 0.48 * self.hit);
+            let lane =
+                Vec2::angled(TAU * u + self.mid_phase * 0.13 + 0.28 * depth * self.layers.mids);
+            let distance = 0.009 * size + reach * depth.powi(3);
             let head = center + lane * distance;
-            let length =
-                (0.005 + 0.19 * level + 0.54 * self.kick) * distance * depth + size * 0.001;
+            let length = (0.005 + 0.19 * level + 0.48 * self.kick + 0.21 * self.layers.snap)
+                * distance
+                * depth
+                + size * 0.001;
             let tail = head - lane * length;
             if !self.rect.expand(size * 0.06).contains(tail) {
                 continue;
             }
-            let width =
-                size * (0.00075 + (0.0027 + 0.003 * self.kick) * depth.powi(2) * noise(i, 25));
+            let width = size
+                * (0.00075 + (0.0027 + 0.003 * self.layers.sparkle) * depth.powi(2) * noise(i, 25));
             let c = self.color(u);
             let strength =
                 (depth * 6.).min(1.) * (0.18 + level * 0.92 + 0.38 * high + 0.45 * self.kick);
@@ -463,8 +573,8 @@ impl Scene<'_> {
             mesh,
             center,
             vec2(
-                size * (0.22 + high * 0.55 + 0.23 * self.kick),
-                size * (0.003 + 0.009 * high),
+                size * (0.22 + high * 0.23 + 0.55 * self.layers.snap),
+                size * (0.003 + 0.014 * self.layers.snap),
             ),
             flare,
             0.36 + high * 0.77,
@@ -496,7 +606,7 @@ impl Scene<'_> {
         }
         // Release sparks from the flower on each attack. Their travel follows
         // the decay of the impact, so a sustained tone doesn't fire new bursts.
-        let burst = self.hit.sqrt();
+        let burst = self.layers.snap.sqrt();
         for i in 0..180 {
             let u = noise(i, 27);
             let ray = Vec2::angled(u * TAU + t * 0.18);
@@ -518,7 +628,9 @@ impl Scene<'_> {
         for (layer, count) in [16, 12, 8].into_iter().enumerate() {
             let k = layer as f32;
             let turn = [0.14, -0.22, 0.33][layer];
-            let rotation = turn * (t + 0.52 * self.hit) + 0.4 * k;
+            let orbit = [t, self.mid_phase, self.high_phase][layer];
+            let drive = [self.kick, self.layers.mids, high][layer];
+            let rotation = turn * orbit + 0.4 * k;
             let base = [0.38, 0.26, 0.16][layer];
             for petal in 0..count {
                 let u = (petal % (count / 2)) as f32 / (count / 2 - 1) as f32;
@@ -526,9 +638,9 @@ impl Scene<'_> {
                 let c = self.color(u);
                 let angle = TAU * petal as f32 / count as f32 + rotation;
                 let axis = Vec2::angled(angle);
-                let length = size * base * (0.49 + 0.36 * level + 0.42 * self.kick);
-                let twist = (0.19 + 0.2 * self.kick) * (t * 0.74 + k + u * 2.5).sin();
-                let spread = (0.19 + 0.085 * k) * (0.53 + high * 0.67 + self.hit * 0.34);
+                let length = size * base * (0.49 + 0.32 * level + 0.46 * drive);
+                let twist = (0.19 + 0.2 * self.layers.mids) * (orbit * 0.74 + k + u * 2.5).sin();
+                let spread = (0.19 + 0.085 * k) * (0.53 + drive * 0.67 + self.layers.snap * 0.34);
                 let root = size * (0.026 + (2. - k) * 0.02 + 0.043 * self.kick);
                 let mut previous = [center + axis * root; 13];
                 let mut ink = [Color32::TRANSPARENT; 13];
@@ -557,7 +669,7 @@ impl Scene<'_> {
                             * (0.17 + 0.83 * curve);
                         let next = light(
                             c.lerp(Color::WHITE, 0.26 * x),
-                            gain * (1. + 0.35 * self.hit),
+                            gain * (1. + 0.35 * self.layers.snap),
                         );
                         stroke(mesh, previous[vein], pos, size * 0.0018, ink[vein], next);
                         previous[vein] = pos;
@@ -568,7 +680,7 @@ impl Scene<'_> {
                 glow(
                     mesh,
                     tip,
-                    Vec2::splat(size * (0.019 + 0.027 * level)),
+                    Vec2::splat(size * (0.019 + 0.021 * level + 0.023 * self.layers.sparkle)),
                     c,
                     0.5 + level,
                 );
