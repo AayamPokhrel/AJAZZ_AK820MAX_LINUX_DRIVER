@@ -48,7 +48,7 @@ dependencies = [
 
 [[package]]
 name = "ajazz-audio"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "ajazz-rgb",
  "cpal",
@@ -63,7 +63,7 @@ dependencies = [
 
 [[package]]
 name = "ajazz-cli"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "ajazz-audio",
  "ajazz-hid",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "ajazz-daemon"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "ajazz-audio",
  "ajazz-hid",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "ajazz-hid"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "ajazz-rgb",
  "hidapi",
@@ -118,7 +118,7 @@ dependencies = [
 
 [[package]]
 name = "ajazz-rgb"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -127,7 +127,7 @@ dependencies = [
 
 [[package]]
 name = "ajazz-tests"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "ajazz-audio",
  "ajazz-hid",
@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "ak820-gui"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "ajazz-audio",
  "ajazz-hid",

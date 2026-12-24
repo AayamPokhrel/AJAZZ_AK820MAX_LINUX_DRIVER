@@ -1,4 +1,4 @@
-# Ajazz AK820 Max — User Guide (v2.3.0)
+# Ajazz AK820 Max — User Guide (v2.3.1)
 
 This comprehensive guide covers using, configuring, building, and packaging the cross-platform software suite for the **Ajazz AK820 Max** mechanical keyboard on Linux and Windows.
 
